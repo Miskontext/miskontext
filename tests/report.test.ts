@@ -1,0 +1,111 @@
+import { describe, expect, it } from "vitest";
+import type { DummyRunView, Step } from "../shared/schema.ts";
+import { LANTERN, NORTHWIND, sampleAnswer } from "../src/samples/index.ts";
+import {
+  ANSWERS_DOC,
+  docsWithAnswers,
+  mergeQuestions,
+  totalCrashes,
+  unusedDocs,
+} from "../src/report.ts";
+
+const crash = (question: string): Step => ({
+  action: "x",
+  outcome: "crash",
+  quote: null,
+  doc: null,
+  question,
+  fix: "Write it down.",
+});
+const found = (doc: string): Step => ({
+  action: "y",
+  outcome: "found",
+  quote: "q",
+  doc,
+  question: null,
+  fix: null,
+});
+
+const lane = (dummy: DummyRunView["dummy"], steps: Step[]): DummyRunView => ({
+  dummy,
+  status: "done",
+  model: "m",
+  error: null,
+  report: { steps, contradictions: [], verdict: "doable_with_help", summary: "" },
+});
+
+const lanes = [
+  lane("newcomer", [crash("Where is the standard env file?"), found("README.md")]),
+  lane("agent", [crash("Where exactly is the standard env file kept?"), crash("Who reviews PRs?")]),
+];
+
+describe("mergeQuestions", () => {
+  it("merges near-duplicate questions and records which dummies hit them", () => {
+    const merged = mergeQuestions(lanes);
+    expect(merged).toHaveLength(2);
+    expect(merged[0]?.dummies).toEqual(["newcomer", "agent"]);
+  });
+});
+
+describe("mergeQuestions keeps distinct questions apart", () => {
+  it("doesn't merge questions that only share filler words", () => {
+    const merged = mergeQuestions([
+      lane("newcomer", [
+        crash('What exactly does "the usual" mean here? Who or where is it?'),
+        crash('What exactly does "someone" mean here? Who or where is it?'),
+      ]),
+    ]);
+    expect(merged).toHaveLength(2);
+  });
+});
+
+describe("totalCrashes", () => {
+  it("counts crashes across lanes", () => {
+    expect(totalCrashes(lanes)).toBe(3);
+  });
+});
+
+describe("unusedDocs", () => {
+  it("lists docs no dummy quoted", () => {
+    const docs = [
+      { name: "README.md", content: "a" },
+      { name: "old-wiki.md", content: "b" },
+    ];
+    expect(unusedDocs(docs, lanes)).toEqual(["old-wiki.md"]);
+  });
+});
+
+describe("docsWithAnswers", () => {
+  const docs = [{ name: "README.md", content: "hello" }];
+
+  it("adds a team-answers doc with only the answered questions", () => {
+    const out = docsWithAnswers(docs, [
+      { question: "Who reviews PRs?", answer: "Dana on the core team." },
+      { question: "Skipped?", answer: "  " },
+    ]);
+    expect(out).toHaveLength(2);
+    expect(out[1]?.name).toBe(ANSWERS_DOC);
+    expect(out[1]?.content).toContain("Dana on the core team.");
+    expect(out[1]?.content).not.toContain("Skipped?");
+  });
+
+  it("appends to an existing team-answers doc on later reruns", () => {
+    const once = docsWithAnswers(docs, [{ question: "A?", answer: "1" }]);
+    const twice = docsWithAnswers(once, [{ question: "B?", answer: "2" }]);
+    expect(twice).toHaveLength(2);
+    expect(twice[1]?.content).toContain("A?");
+    expect(twice[1]?.content).toContain("B?");
+  });
+});
+
+describe("sampleAnswer", () => {
+  it("picks the best-matching answer using whole words", () => {
+    expect(sampleAnswer(LANTERN, "Where is the standard env file kept?")).toContain("1Password");
+    expect(sampleAnswer(LANTERN, "How do I get the fix to production?")).toContain("Merging to main");
+    expect(sampleAnswer(NORTHWIND, "What is the usual limit for refunds?")).toContain("$500");
+  });
+
+  it("returns nothing when no keyword matches", () => {
+    expect(sampleAnswer(LANTERN, "What colour is the logo?")).toBe("");
+  });
+});

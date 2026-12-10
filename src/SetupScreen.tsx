@@ -2,10 +2,9 @@ import { useRef, useState, type DragEvent } from "react";
 import { DUMMIES, DUMMY_IDS, type DummyId } from "../shared/dummies.ts";
 import type { Doc } from "../shared/schema.ts";
 import { createRun } from "./api.ts";
+import { MAX_DOC_CHARS, MAX_DOCS, readDocFiles } from "./files.ts";
 import { EXAMPLE_RUN_ID, SAMPLES, type Sample } from "./samples/index.ts";
 
-const MAX_DOCS = 12;
-const MAX_DOC_CHARS = 60_000;
 
 export function SetupScreen({ onStarted }: { onStarted: (id: string) => void }) {
   const [task, setTask] = useState("");
@@ -36,16 +35,27 @@ export function SetupScreen({ onStarted }: { onStarted: (id: string) => void }) 
     setDocs((all) => (all.length === 1 ? [{ name: "README.md", content: "" }] : all.filter((_, j) => j !== i)));
 
   const addFiles = async (files: FileList | File[]) => {
-    const picked = [...files].filter((f) => /\.(md|mdx|txt|markdown|rst)$/i.test(f.name)).slice(0, MAX_DOCS);
-    if (picked.length === 0) {
-      setError("Drop Markdown or text files (.md, .txt).");
+    let loaded: Doc[];
+    let skipped: number;
+    try {
+      ({ docs: loaded, skipped } = await readDocFiles([...files]));
+    } catch {
+      setError("Couldn't open that file. Is the zip damaged?");
       return;
     }
-    const loaded = await Promise.all(
-      picked.map(async (f) => ({ name: f.name, content: (await f.text()).slice(0, MAX_DOC_CHARS) })),
+    if (loaded.length === 0) {
+      setError("No readable docs found. Use Markdown or text files (.md, .txt), or a .zip of them.");
+      return;
+    }
+    const kept = docs.filter((d) => d.content.trim());
+    const room = MAX_DOCS - kept.length;
+    const dropped = Math.max(0, loaded.length - room) + skipped;
+    setError(
+      dropped > 0
+        ? `Added ${Math.min(loaded.length, room)} docs. Skipped ${dropped} (only .md and .txt files, up to ${MAX_DOCS} docs).`
+        : null,
     );
-    setError(null);
-    setDocs((all) => [...all.filter((d) => d.content.trim()), ...loaded].slice(0, MAX_DOCS));
+    setDocs([...kept, ...loaded].slice(0, MAX_DOCS));
   };
 
   const onDrop = (e: DragEvent) => {
@@ -115,16 +125,19 @@ export function SetupScreen({ onStarted }: { onStarted: (id: string) => void }) 
           <div className="docs-head">
             <span className="field-label">The context ({filledDocs.length}/{MAX_DOCS} docs)</span>
             <button className="link" onClick={() => fileInput.current?.click()}>
-              Upload .md files
+              Upload .md files or a .zip
             </button>
             <input
               ref={fileInput}
               type="file"
-              accept=".md,.mdx,.txt,.markdown,.rst"
+              accept=".md,.mdx,.txt,.markdown,.rst,.zip"
               multiple
               hidden
               onChange={(e) => e.target.files && void addFiles(e.target.files)}
             />
+            <a className="link small sample-zip" href="/samples/freelance-handoff.zip" download>
+              No docs handy? Get a sample zip
+            </a>
           </div>
 
           {docs.map((doc, i) => (
@@ -144,7 +157,7 @@ export function SetupScreen({ onStarted }: { onStarted: (id: string) => void }) 
               <textarea
                 value={doc.content}
                 onChange={(e) => updateDoc(i, { content: e.target.value.slice(0, MAX_DOC_CHARS) })}
-                placeholder="Paste a README, setup guide, wiki page or process doc. Or drop files here."
+                placeholder="Paste a README, setup guide, wiki page or process doc. Or drop files or a .zip here."
                 rows={7}
               />
             </div>

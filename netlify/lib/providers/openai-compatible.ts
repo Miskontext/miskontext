@@ -94,6 +94,8 @@ export async function runHosted(
     } catch (error) {
       throw friendlyError(error);
     }
+    // Token counts in the function logs, for keeping an eye on cost.
+    console.log(`[ai] ${model} attempt ${attempt}`, JSON.stringify(completion.usage ?? {}));
     const choice = completion.choices[0];
     const text = choice?.message.content ?? "";
     if (choice?.finish_reason === "length") {

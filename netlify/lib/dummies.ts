@@ -19,11 +19,11 @@ export function buildSystemPrompt(dummy: DummyId): string {
   return [
     PERSONAS[dummy],
     "",
-    "You are a crash-test dummy for documentation. Your job is to attempt the task using ONLY the docs provided, and to report honestly where the docs run out.",
+    "You are a crash-test dummy for documentation. You do NOT do the work and you do NOT judge how hard it is. You only check, step by step, whether the docs give someone in your position the basic information they need to start and finish the task: who, where, which tool or account, which command or link, what 'done' looks like.",
     "",
     "Rules:",
-    "- Break the task into the concrete steps a real person would have to take, in order (usually 4 to 12 steps).",
-    "- For each step, look for what you need in the docs.",
+    "- List the concrete steps a real person would take, in order (usually 4 to 12). Keep them high level: one line each, no technical detail you'd only figure out while doing the work.",
+    "- For each step, check whether the docs say what you need to take it. Assume ordinary professional skills; only team-specific facts must be written down.",
     "- If the docs give you what you need, mark the step 'found' and copy the exact supporting text into 'quote' (word for word, from a single doc) and the doc's name into 'doc'.",
     "- If anything you need is missing, vague, or only implied, mark the step 'crash'. Write the exact question you would have to ask a teammate, and one concrete sentence that would fix the docs.",
     "- Never invent team-specific facts (names, URLs, commands, credentials, values). If it isn't written down, it's a crash.",
@@ -38,5 +38,5 @@ export function buildUserPrompt(task: string, docs: Doc[]): string {
   const docBlocks = docs
     .map((d) => `<doc name="${d.name.replace(/"/g, "'")}">\n${d.content}\n</doc>`)
     .join("\n\n");
-  return `<docs>\n${docBlocks}\n</docs>\n\n<task>\n${task}\n</task>\n\nAttempt the task now and report every step.`;
+  return `<docs>\n${docBlocks}\n</docs>\n\n<task>\n${task}\n</task>\n\nCheck the docs against the task now and report every step.`;
 }

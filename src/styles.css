@@ -131,6 +131,7 @@ textarea { font-family: var(--mono); font-size: 0.88rem; resize: vertical; }
 .dropzone { display: grid; gap: 12px; border: 2px dashed var(--line); border-radius: var(--radius); padding: 14px; transition: border-color 0.15s, background 0.15s; }
 .dropzone.is-dragging { border-color: var(--ink); background: color-mix(in srgb, var(--hazard) 14%, transparent); }
 .docs-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.docs-head .sample-zip { margin: 0; flex-basis: 100%; text-decoration-thickness: 2px; color: var(--muted, inherit); }
 .doc { display: grid; gap: 6px; }
 .doc-bar { display: flex; gap: 6px; align-items: center; }
 .doc-name { font-family: var(--mono); font-size: 0.85rem; font-weight: 700; max-width: 300px; padding: 6px 10px; }

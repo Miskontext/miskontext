@@ -42,6 +42,7 @@ src/                     React UI (Vite)
   RunScreen.tsx          polling, before/after, combined report, answer-and-rerun
   Lane.tsx               one dummy's animated walk through the steps
   report.ts              pure helpers: merge questions, unused docs, team-answers doc
+  files.ts               reads uploaded .md/.txt files and .zip archives into docs
   samples/index.ts       Lantern (code) and Northwind (support) samples with team answers
 shared/                  code used by both UI and functions
   dummies.ts             public dummy roster (ids, labels)
@@ -61,6 +62,7 @@ netlify/
   lib/mock.ts             local-only fake AI for MISKONTEXT_MOCK=1
   database/migrations/    SQL migrations, applied automatically on deploy
 tests/                   vitest
+examples/                freelance-handoff: 5 docs with planted problems + answer key (zip copy in public/samples)
 ```
 
 ## Skills: read before touching these areas

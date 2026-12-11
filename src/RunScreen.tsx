@@ -80,7 +80,7 @@ export function RunScreen({
           <ShareButton />
           <button
             className="ghost small"
-            title="Open the task, docs and dummies of this run in the form, to edit and run again"
+            title="Open this run's task, docs and dummies in the setup wizard"
             onClick={() =>
               onUseSetup({
                 task: run.task,
@@ -363,7 +363,7 @@ function CombinedReport({ run, onOpenRun }: { run: RunView; onOpenRun: (id: stri
       {unused.length > 0 && (
         <div className="report-block">
           <h3>Docs nobody needed for this task</h3>
-          <p className="muted">{unused.join(", ")}. Not wrong, just unused here: maybe outdated, maybe for another task.</p>
+          <p className="muted">{unused.join(", ")}. No dummy quoted these. They may be outdated, or meant for other tasks.</p>
         </div>
       )}
     </section>

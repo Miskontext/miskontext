@@ -18,7 +18,7 @@ export function RecentRuns({ onOpenRun, onSeeAll }: { onOpenRun: (id: string) =>
       <div className="recent-head">
         <h2 className="section-label">Your recent crash tests</h2>
         <button className="link small" onClick={onSeeAll}>
-          See all →
+          See all
         </button>
       </div>
       <ul className="recent-list">

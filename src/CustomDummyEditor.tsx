@@ -113,7 +113,7 @@ export function CustomDummyEditor({
             {MODEL_IDS.map((id) => (
               <option key={id} value={id} disabled={MODELS[id].ownerOnly && !isOwner}>
                 {MODELS[id].label}
-                {MODELS[id].ownerOnly && !isOwner ? " (coming with paid plans)" : ""}
+                {MODELS[id].ownerOnly && !isOwner ? " (owner only)" : ""}
               </option>
             ))}
           </select>
@@ -124,15 +124,14 @@ export function CustomDummyEditor({
             {THINKING.map((t) => (
               <option key={t} value={t} disabled={OWNER_ONLY_THINKING.includes(t) && !isOwner}>
                 {THINKING_LABEL[t]}
-                {OWNER_ONLY_THINKING.includes(t) && !isOwner ? " (coming with paid plans)" : ""}
+                {OWNER_ONLY_THINKING.includes(t) && !isOwner ? " (owner only)" : ""}
               </option>
             ))}
           </select>
         </label>
       </div>
       <p className="muted small">
-        About {formatCents(estimateCostUsd(d.model, d.thinking))} per run on a small doc set. Free for you while
-        Miskontext is in beta.
+        About {formatCents(estimateCostUsd(d.model, d.thinking))} of AI per run on a small doc set. You don't pay for it.
       </p>
 
       {error && (

@@ -23,19 +23,19 @@ export const LEVELS: Record<LevelId, DummyMeta & { aiNote: string }> = {
   trainee: {
     label: "Trainee",
     emoji: "🌱",
-    blurb: "Just starting out. Needs every step and term spelled out.",
+    blurb: "New to the field. Needs every step and term written down.",
     aiNote: "Nemotron Nano, light thinking",
   },
   junior: {
     label: "Junior",
     emoji: "🧑‍💻",
-    blurb: "Knows the trade's usual tools, but nothing about your team.",
+    blurb: "Knows the common tools of the field, but nothing about your team.",
     aiNote: "Nemotron Super, light thinking",
   },
   senior: {
     label: "Senior",
     emoji: "🎓",
-    blurb: "Fills in the obvious. Only stops at real gaps.",
+    blurb: "Experienced. Gets stuck only on things specific to your team.",
     aiNote: "Nemotron Ultra, deep thinking",
   },
 };

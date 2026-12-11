@@ -111,7 +111,7 @@ export function AccountScreen({
           />
         ) : me.customDummies.length === 0 ? (
           <p className="muted">
-            Describe a specific newcomer (a contractor, a support hire, an AI coding agent) and pick how smart they are.
+            Describe a specific newcomer (a contractor, a support hire, an AI coding agent) and pick their experience level.
             They show up next to the trainee, junior and senior when you start a test.
           </p>
         ) : (

@@ -58,7 +58,6 @@ export function HomeScreen({
   return (
     <div className="setup">
       <section className="hero">
-        <p className="eyebrow">Context crash test</p>
         <h1>Could someone new actually do the job with your docs?</h1>
         <p className="lede">
           Give Miskontext your docs and a real first task. A trainee, a junior and a senior dummy try it using only what
@@ -66,7 +65,7 @@ export function HomeScreen({
         </p>
         <div className="hero-actions">
           <button className="primary" onClick={() => (setNote(null), setWizardOpen(true))}>
-            {resume ? "Continue your setup →" : "Test your own docs →"}
+            {resume ? "Continue your setup" : "Test your own docs"}
           </button>
           {exampleId && (
             <button type="button" className="link" onClick={() => onStarted(exampleId)}>
@@ -96,14 +95,14 @@ export function HomeScreen({
       )}
 
       <section className="samples" aria-label="Sample projects">
-        <h2 className="section-label">Or try a sample: one click, no setup</h2>
+        <h2 className="section-label">Or run a sample project</h2>
         <div className="sample-grid">
           {SAMPLES.map((s) => (
             <button key={s.id} className="sample-card" onClick={() => void runSample(s)} disabled={!!busy || outOfRuns}>
               <span className="sample-name">{s.label}</span>
               <span className="sample-blurb">{s.blurb}</span>
               <span className="sample-task">“{s.task}”</span>
-              <span className="sample-cta">{busy === s.id ? "Starting…" : "Crash-test it →"}</span>
+              <span className="sample-cta">{busy === s.id ? "Starting…" : "Run this sample"}</span>
             </button>
           ))}
         </div>

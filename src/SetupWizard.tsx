@@ -208,7 +208,7 @@ export function SetupWizard({
       <div className="wizard-foot">
         {step > 0 ? (
           <button type="button" className="ghost" onClick={() => (setTried(false), setStep(step - 1))}>
-            ← Back
+            Back
           </button>
         ) : (
           <button
@@ -221,7 +221,7 @@ export function SetupWizard({
         )}
         {step < STEPS.length - 1 ? (
           <button type="button" className="primary" data-missing={problem[step] ? "" : undefined} onClick={next}>
-            Next: {STEPS[step + 1]} →
+            Next: {STEPS[step + 1]}
           </button>
         ) : (
           <button
@@ -269,11 +269,10 @@ function TaskStep({
         />
       </label>
       <p className="muted small">
-        Pick a real first task, the kind you'd give someone in their first week. The dummies try to do it using only
-        your docs.
+        Something you'd give a new hire in their first week.
       </p>
       <div className="task-ideas">
-        <span className="muted small">Ideas:</span>
+        <span className="muted small">Examples:</span>
         {TASK_IDEAS.map((t) => (
           <button key={t} type="button" className="chip" onClick={() => setDraft((d) => ({ ...d, task: t }))}>
             {t}
@@ -413,15 +412,17 @@ function DocsStep({
             <span style={{ width: `${pct}%` }} />
           </span>
         )}
-        {me && !me.user && chars > maxChars * 0.8 && <span className="muted small">Sign in for 3× more room.</span>}
+        {me && !me.user && chars > maxChars * 0.8 && (
+          <span className="muted small">Signed-in accounts can use up to 120k characters.</span>
+        )}
       </div>
 
       <div className="add-docs" role="group" aria-label="Add docs">
         <button type="button" className="ghost" onClick={() => fileInput.current?.click()} disabled={room <= 0}>
-          📄 Upload files or .zip
+          Upload files or .zip
         </button>
         <button type="button" className="ghost" onClick={writeNew} disabled={room <= 0}>
-          ✏️ Write or paste
+          Write or paste
         </button>
         <button
           type="button"
@@ -430,7 +431,7 @@ function DocsStep({
           disabled={room <= 0}
           aria-expanded={linkOpen}
         >
-          🔗 From a link
+          Import from a link
         </button>
         <input
           ref={fileInput}
@@ -474,7 +475,7 @@ function DocsStep({
             <strong>Drop files or a .zip here</strong>, or use the buttons above.
           </p>
           <a className="link small" href="/samples/freelance-handoff.zip" download>
-            No docs handy? Get a sample zip
+            Download a sample zip to try it
           </a>
         </div>
       ) : (
@@ -552,7 +553,7 @@ function DummiesStep({
   return (
     <div className="wizard-step">
       <fieldset className="dummy-cards">
-        <legend className="field-label">Who should try it?</legend>
+        <legend className="field-label">Pick the dummies that try the task</legend>
         {choices.map((c) => {
           const on = picked.includes(c.id);
           return (
@@ -578,7 +579,7 @@ function DummiesStep({
       <p className="wizard-summary">{summary}</p>
       {me && me.limits.runsLeftToday !== null && me.limits.runsLeftToday > 0 && (
         <p className="muted small">
-          {me.limits.runsLeftToday} free crash tests left today. Running the same docs again is instant and free.
+          {me.limits.runsLeftToday} free {me.limits.runsLeftToday === 1 ? "run" : "runs"} left today.
         </p>
       )}
     </div>

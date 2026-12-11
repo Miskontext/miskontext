@@ -40,8 +40,27 @@ export function verifyStep(step: Step, docs: Doc[]): Step {
   };
 }
 
+/** One quote can back at most this many steps; more means it's padding, not proof. */
+export const MAX_STEPS_PER_QUOTE = 2;
+
 export function verifyReport(report: DummyReport, docs: Doc[]): DummyReport {
-  const steps = report.steps.map((s) => verifyStep(s, docs));
+  const uses = new Map<string, number>();
+  const steps = report.steps.map((s) => {
+    const step = verifyStep(s, docs);
+    if (step.outcome !== "found" || !step.quote) return step;
+    const key = normalize(step.quote);
+    const n = (uses.get(key) ?? 0) + 1;
+    uses.set(key, n);
+    if (n <= MAX_STEPS_PER_QUOTE) return step;
+    return {
+      action: step.action,
+      outcome: "crash" as const,
+      quote: null,
+      doc: null,
+      question: "The dummy reused the same quote for several different steps, so the docs don't really cover this one.",
+      fix: step.fix ?? null,
+    };
+  });
   const contradictions = report.contradictions.filter(
     (c) => quoteExists(c.a, docs) && quoteExists(c.b, docs),
   );

@@ -54,3 +54,13 @@ describe("buildUserPrompt", () => {
     expect(prompt).toContain(LANTERN.task);
   });
 });
+
+describe("quote reuse", () => {
+  it("turns the third use of one quote into a crash", () => {
+    const docs = [{ name: "a.md", content: "Photos for the menu are in the shared drive." }];
+    const step = (action: string) => ({ action, outcome: "found" as const, quote: "Photos for the menu are in the shared drive.", doc: "a.md", question: null, fix: null });
+    const r = verifyReport({ steps: [step("a"), step("b"), step("c"), step("d")], contradictions: [], verdict: "doable", summary: "" }, docs);
+    expect(r.steps.map((s) => s.outcome)).toEqual(["found", "found", "crash", "crash"]);
+    expect(r.verdict).toBe("doable_with_help");
+  });
+});

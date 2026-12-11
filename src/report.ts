@@ -13,6 +13,38 @@ export function totalCrashes(lanes: DummyRunView[]): number {
   return lanes.reduce((sum, l) => sum + crashCount(l), 0);
 }
 
+/**
+ * How much of the task the docs cover: steps that found a verified quote, out of
+ * all steps, across every finished dummy. Computed from the checked reports, not
+ * from the model's own verdict.
+ */
+export function coverage(lanes: DummyRunView[]): { found: number; total: number } {
+  let found = 0;
+  let total = 0;
+  for (const l of lanes) {
+    for (const s of l.report?.steps ?? []) {
+      total++;
+      if (s.outcome === "found") found++;
+    }
+  }
+  return { found, total };
+}
+
+/** The phrase the dummies are told to open their summary with when the docs don't fit the task. */
+export const OFF_TOPIC_PHRASE = "these docs don't cover this task";
+
+/**
+ * True when the docs answer almost none of the task's steps (checked from the
+ * verified steps), or when at least half the finished dummies say so.
+ */
+export function looksOffTopic(lanes: DummyRunView[]): boolean {
+  const { found, total } = coverage(lanes);
+  if (total >= 3 && found / total < 0.15) return true;
+  const done = lanes.filter((l) => l.report);
+  const votes = done.filter((l) => l.report!.summary.toLowerCase().replace(/’/g, "'").startsWith(OFF_TOPIC_PHRASE)).length;
+  return done.length > 0 && votes * 2 >= done.length;
+}
+
 export function isSettled(lanes: DummyRunView[]): boolean {
   return lanes.every((l) => l.status === "done" || l.status === "error");
 }

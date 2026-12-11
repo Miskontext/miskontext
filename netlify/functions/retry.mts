@@ -11,7 +11,8 @@ export default async (req: Request, context: Context) => {
   const count = await requeueFailed(id);
   if (count === 0) return Response.json({ retried: 0 });
   if (!(await startWorker(req.url, id))) {
-    return Response.json({ error: "Couldn't restart the dummies." }, { status: 502 });
+    // The browser starts the worker instead (see src/api.ts).
+    return Response.json({ retried: count, warning: "The worker didn't start from the server." }, { status: 202 });
   }
   return Response.json({ retried: count });
 };

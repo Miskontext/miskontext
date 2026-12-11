@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useState } from "react";
-import { DUMMIES } from "../shared/dummies.ts";
 import type { RunView } from "../shared/schema.ts";
-import { createRun, fetchRun, retryRun } from "./api.ts";
+import type { SetupDraft } from "./handoff.ts";
+import { createRun, fetchRun, retryRun, setExampleRun } from "./api.ts";
 import { Lane, VERDICT_LABEL } from "./Lane.tsx";
 import {
+  coverage,
   crashCount,
   docsWithAnswers,
   isSettled,
+  looksOffTopic,
   mergeContradictions,
   mergeQuestions,
   questionsMarkdown,
@@ -15,7 +17,17 @@ import {
 } from "./report.ts";
 import { sampleAnswer, sampleFor } from "./samples/index.ts";
 
-export function RunScreen({ id, onOpenRun }: { id: string; onOpenRun: (id: string) => void }) {
+export function RunScreen({
+  id,
+  onOpenRun,
+  onUseSetup,
+  isOwner = false,
+}: {
+  id: string;
+  onOpenRun: (id: string) => void;
+  onUseSetup: (draft: SetupDraft) => void;
+  isOwner?: boolean;
+}) {
   const [run, setRun] = useState<RunView | null>(null);
   const [error, setError] = useState<string | null>(null);
   // Bumped after a retry to restart polling.
@@ -66,6 +78,21 @@ export function RunScreen({ id, onOpenRun }: { id: string; onOpenRun: (id: strin
             {run.dummies.length === 1 ? "dummy" : "dummies"}
           </span>
           <ShareButton />
+          <button
+            className="ghost small"
+            title="Open the task, docs and dummies of this run in the form, to edit and run again"
+            onClick={() =>
+              onUseSetup({
+                task: run.task,
+                docs: run.docs,
+                dummies: run.dummies.map((d) => d.dummy),
+                note: `Loaded the task, ${run.docs.length} ${run.docs.length === 1 ? "doc" : "docs"} and dummies from run #${run.id}. Edit anything, then run it again.`,
+              })
+            }
+          >
+            Edit and run again
+          </button>
+          {isOwner && <PinExampleButton runId={run.id} />}
           <details className="docs-peek">
             <summary>View the docs</summary>
             {run.docs.map((d) => (
@@ -79,6 +106,8 @@ export function RunScreen({ id, onOpenRun }: { id: string; onOpenRun: (id: strin
       </section>
 
       {settled && <RetryBar run={run} onRetried={() => setPollKey((k) => k + 1)} />}
+
+      {settled && looksOffTopic(run.dummies) && <OffTopicBanner run={run} />}
 
       {run.parent && settled && isSettled(run.parent.dummies) && <BeforeAfter run={run} />}
 
@@ -145,6 +174,37 @@ function ShareButton() {
   );
 }
 
+/** Owner only: make this run the home page's "finished crash test" example. */
+function PinExampleButton({ runId }: { runId: string }) {
+  const [state, setState] = useState<"idle" | "saving" | "done" | "error">("idle");
+  return (
+    <button
+      className="ghost small"
+      disabled={state === "saving" || state === "done"}
+      onClick={() => {
+        setState("saving");
+        setExampleRun(runId).then(
+          () => setState("done"),
+          () => setState("error"),
+        );
+      }}
+    >
+      {state === "done" ? "⭐ Home page example" : state === "error" ? "Couldn't pin. Retry?" : "⭐ Use as home page example"}
+    </button>
+  );
+}
+
+function OffTopicBanner({ run }: { run: RunView }) {
+  const { found, total } = coverage(run.dummies);
+  return (
+    <section className="offtopic" role="note">
+      <strong>These docs barely cover this task.</strong> Only {found} of {total} steps found an answer in them. Check
+      that the task matches the docs, or add the docs that explain it. The questions below are still what a newcomer
+      would have to ask.
+    </section>
+  );
+}
+
 function BeforeAfter({ run }: { run: RunView }) {
   const before = totalCrashes(run.parent!.dummies);
   const after = totalCrashes(run.dummies);
@@ -167,7 +227,7 @@ function BeforeAfter({ run }: { run: RunView }) {
           const prev = run.parent!.dummies.find((p) => p.dummy === d.dummy);
           return (
             <li key={d.dummy}>
-              {DUMMIES[d.dummy].emoji} {prev ? crashCount(prev) : "–"} → {crashCount(d)}
+              {d.meta.emoji} {prev ? crashCount(prev) : "–"} → {crashCount(d)}
               {d.report && <span className={`mini-verdict ${d.report.verdict}`}>{VERDICT_LABEL[d.report.verdict]}</span>}
             </li>
           );
@@ -249,7 +309,7 @@ function CombinedReport({ run, onOpenRun }: { run: RunView; onOpenRun: (id: stri
                 <div className="question-head">
                   <p className="question-text">{q.question}</p>
                   <span className="question-who" title="Dummies that got stuck here">
-                    {q.dummies.map((d) => DUMMIES[d].emoji).join(" ")}
+                    {q.dummies.map((d) => run.dummies.find((x) => x.dummy === d)?.meta.emoji ?? "🧪").join(" ")}
                   </span>
                 </div>
                 <textarea

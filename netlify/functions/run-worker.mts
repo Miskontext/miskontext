@@ -1,6 +1,8 @@
 import type { Config } from "@netlify/functions";
 import { z } from "zod";
-import { DummyError, runDummy } from "../lib/ai.ts";
+import { MODELS } from "../../shared/dummies.ts";
+import { DummyRunError, runDummy } from "../lib/ai.ts";
+import { resolveDummy, type DummyConfig } from "../lib/config.ts";
 import { claimQueuedDummies, saveDummyError, saveDummyReport } from "../lib/db.ts";
 
 const BodySchema = z.object({ runId: z.string().regex(/^[a-f0-9]{12}$/) });
@@ -17,15 +19,24 @@ export default async (req: Request) => {
   if (!claim || claim.dummies.length === 0) return;
 
   await Promise.allSettled(
-    claim.dummies.map(async (dummy) => {
+    claim.dummies.map(async ({ id, config }) => {
+      // Rows from before setups were stored only have an id.
+      const setup: DummyConfig | null = config ?? (() => {
+        const r = resolveDummy(id, { custom: [], isOwner: false });
+        return r.ok ? r.config : null;
+      })();
+      if (!setup) {
+        await saveDummyError(runId, id, "This dummy's setup is missing.");
+        return;
+      }
       try {
-        const { model, report } = await runDummy(dummy, claim.task, claim.docs);
-        await saveDummyReport(runId, dummy, model, report);
+        const { report, usage } = await runDummy(setup, claim.task, claim.docs);
+        // Only cache answers from the intended model, not from a fallback.
+        await saveDummyReport(runId, id, report, usage, usage.provider === MODELS[setup.model].provider);
       } catch (error) {
-        const message =
-          error instanceof DummyError ? error.message : "Something went wrong while this dummy ran.";
-        console.error(`[run-worker] ${runId}/${dummy}`, error);
-        await saveDummyError(runId, dummy, message);
+        console.error(`[run-worker] ${runId}/${id}`, error instanceof DummyRunError ? error.cause ?? error : error);
+        if (error instanceof DummyRunError) await saveDummyError(runId, id, error.userMessage, error.usage);
+        else await saveDummyError(runId, id, "Something went wrong while this dummy ran.");
       }
     }),
   );

@@ -1,4 +1,4 @@
-import type { DummyId } from "../../shared/dummies.ts";
+import type { DummyConfig } from "./config.ts";
 import type { Doc, DummyReport, Step } from "../../shared/schema.ts";
 
 // Local-only stand-in for the AI, enabled with MISKONTEXT_MOCK=1. It lets the
@@ -56,12 +56,25 @@ function answerFor(keyword: string, docs: Doc[]): string | null {
   return block?.split("\n").find((l) => l.startsWith("A:"))?.trim() ?? null;
 }
 
-function stepFor(dummy: DummyId, line: Line, docs: Doc[]): Step | null {
+type Style = "trainee" | "junior" | "senior" | "skimmer" | "agent";
+
+// Senior dummies see past wording a seasoned person would read correctly.
+const SENIOR_OK = ["standard", "grab", "ping", "like always", "as always"];
+
+function styleOf(c: DummyConfig): Style {
+  if (c.strict || c.legacy === "agent") return "agent";
+  if (c.legacy === "skimmer") return "skimmer";
+  if (c.legacy === "non_native") return "trainee";
+  return c.level ?? "junior";
+}
+
+function stepFor(dummy: Style, line: Line, docs: Doc[]): Step | null {
   const lower = line.text.toLowerCase();
   if (dummy === "skimmer" && !line.emphasized) return null;
   const vague = VAGUE.find((v) => lower.includes(v));
   const idiom = IDIOMS.find((v) => lower.includes(v));
-  const blocking = dummy === "non_native" ? (idiom ?? vague) : vague;
+  const blocking =
+    dummy === "trainee" ? (idiom ?? vague) : dummy === "senior" && vague && SENIOR_OK.includes(vague) ? undefined : vague;
   const action = line.text.replace(/\*\*/g, "").slice(0, 90);
   if (blocking) {
     const answer = answerFor(blocking, docs);
@@ -92,7 +105,8 @@ function findContradictions(docs: Doc[]): DummyReport["contradictions"] {
   return [{ a: first.text, b: other.text, note: `One doc says port ${first.port}, another says ${other.port}.` }];
 }
 
-export async function mockDummy(dummy: DummyId, task: string, docs: Doc[]): Promise<DummyReport> {
+export async function mockDummy(config: DummyConfig, task: string, docs: Doc[]): Promise<DummyReport> {
+  const dummy = styleOf(config);
   await new Promise((r) => setTimeout(r, 1500 + Math.random() * 3500));
   const steps = linesOf(docs)
     .map((l) => stepFor(dummy, l, docs))

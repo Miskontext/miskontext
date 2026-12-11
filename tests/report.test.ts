@@ -4,6 +4,7 @@ import { LANTERN, NORTHWIND, sampleAnswer } from "../src/samples/index.ts";
 import {
   ANSWERS_DOC,
   docsWithAnswers,
+  looksOffTopic,
   mergeQuestions,
   totalCrashes,
   unusedDocs,
@@ -28,6 +29,7 @@ const found = (doc: string): Step => ({
 
 const lane = (dummy: DummyRunView["dummy"], steps: Step[]): DummyRunView => ({
   dummy,
+  meta: { label: dummy, emoji: "🧪", blurb: "" },
   status: "done",
   model: "m",
   error: null,
@@ -107,5 +109,23 @@ describe("sampleAnswer", () => {
 
   it("returns nothing when no keyword matches", () => {
     expect(sampleAnswer(LANTERN, "What colour is the logo?")).toBe("");
+  });
+});
+
+describe("looksOffTopic", () => {
+  it("flags runs where almost no step found an answer", () => {
+    const crashes = Array.from({ length: 8 }, () => crash("q"));
+    expect(looksOffTopic([lane("trainee", crashes)])).toBe(true);
+    expect(looksOffTopic([lane("trainee", [...crashes, found("a.md"), found("a.md")])])).toBe(false);
+    expect(looksOffTopic([lane("trainee", [crash("q")])])).toBe(false);
+  });
+});
+
+describe("looksOffTopic votes", () => {
+  it("trusts it when half the dummies say the docs don't cover the task", () => {
+    const l = lane("trainee", [found("a.md"), found("a.md"), found("a.md")]);
+    l.report!.summary = "These docs don't cover this task. They are about a website.";
+    expect(looksOffTopic([l, lane("junior", [found("a.md"), found("a.md")])])).toBe(true);
+    expect(looksOffTopic([lane("junior", [found("a.md"), found("a.md")])])).toBe(false);
   });
 });

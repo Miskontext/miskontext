@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { DUMMY_IDS } from "./dummies.ts";
+import type { DummyId, DummyMeta, SavedCustomDummy } from "./dummies.ts";
 
 // ---------- Input ----------
 
@@ -12,11 +12,14 @@ export type Doc = z.infer<typeof DocSchema>;
 export const CreateRunSchema = z.object({
   task: z.string().trim().min(5).max(500),
   docs: z.array(DocSchema).min(1).max(12),
-  dummies: z.array(z.enum(DUMMY_IDS)).min(1).max(DUMMY_IDS.length),
+  // Level ids, legacy ids (for reruns of old runs) or "custom:<id>". Checked on the server.
+  dummies: z.array(z.string().max(40)).min(1).max(6),
   parentRunId: z
     .string()
     .regex(/^[a-f0-9]{12}$/)
     .optional(),
+  /** Random per-browser token; lets this browser add the run to an account later. */
+  browserToken: z.string().regex(/^[A-Za-z0-9_-]{16,64}$/).optional(),
 });
 export type CreateRunInput = z.infer<typeof CreateRunSchema>;
 
@@ -62,7 +65,9 @@ export type DummyReport = z.infer<typeof DummyReportSchema>;
 export type DummyStatus = "queued" | "running" | "done" | "error";
 
 export interface DummyRunView {
-  dummy: (typeof DUMMY_IDS)[number];
+  dummy: DummyId;
+  /** Name, emoji and description to show (from the snapshot taken when the run started). */
+  meta: DummyMeta;
   status: DummyStatus;
   model: string | null;
   report: DummyReport | null;
@@ -78,3 +83,75 @@ export interface RunView {
   /** The run this one reruns, with its per-dummy results for before/after. */
   parent: { id: string; dummies: DummyRunView[] } | null;
 }
+
+// ---------- Accounts ----------
+
+export const CredentialsSchema = z.object({
+  email: z.string().trim().toLowerCase().email().max(200),
+  password: z.string().min(10).max(200),
+});
+
+export const ChangePasswordSchema = z.object({
+  current: z.string().min(1).max(200),
+  next: z.string().min(10).max(200),
+});
+
+export const SettingsSchema = z.object({
+  dummies: z.array(z.string().max(40)).max(6).optional(),
+  lastTask: z.string().max(500).optional(),
+});
+export type Settings = z.infer<typeof SettingsSchema>;
+
+export interface UserView {
+  email: string;
+  role: "owner" | "user";
+}
+
+export interface Limits {
+  /** Runs left today for this visitor or account (null = unlimited). */
+  runsLeftToday: number | null;
+  maxDocChars: number;
+  /** False when today's shared budget for public runs is used up. */
+  budgetOpen: boolean;
+}
+
+export interface MeView {
+  user: UserView | null;
+  settings: Settings;
+  customDummies: SavedCustomDummy[];
+  limits: Limits;
+  usage: { runsThisMonth: number; costThisMonthUsd: number } | null;
+  /** Owner only: site-wide spend. */
+  site: { publicCostTodayUsd: number; dailyBudgetUsd: number; gatewayCreditsThisPeriod: number; gatewayCreditCap: number } | null;
+}
+
+export interface RunSummary {
+  id: string;
+  task: string;
+  createdAt: string;
+  parentRunId: string | null;
+  docNames: string[];
+  dummies: { emoji: string; label: string; crashes: number | null; status: DummyStatus }[];
+}
+
+// ---------- Saved setups ----------
+
+/** A named task + docs + dummy picks a signed-in user can load again. */
+export const SetupSchema = z.object({
+  name: z.string().trim().min(1).max(60),
+  task: z.string().trim().max(500),
+  docs: z.array(DocSchema).max(12),
+  dummies: z.array(z.string().max(40)).max(6),
+});
+export type SetupInput = z.infer<typeof SetupSchema>;
+export interface SavedSetup extends SetupInput {
+  id: string;
+  updatedAt: string;
+}
+export const MAX_SETUPS = 10;
+
+/** Runs this browser made before signing in, to add to the account. */
+export const ClaimRunsSchema = z.object({
+  runIds: z.array(z.string().regex(/^[a-f0-9]{12}$/)).max(20),
+  browserToken: z.string().regex(/^[A-Za-z0-9_-]{16,64}$/),
+});

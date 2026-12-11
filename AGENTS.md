@@ -13,8 +13,10 @@ It's an entry for **Netlify Unwrapped, Track 2 (work tools)**. The plan and sche
 - **Deadline: Dec 14, 2026, 11:59pm PT.** Judges review the last production deploy before then. **No production deploys after the deadline** until winners are announced (Dec 18), or the entry can be disqualified.
 - Must be hosted on **Netlify**, public, and free to use through Dec 31, 2026.
 - **Netlify Database must power core features** (runs, live progress, reports, reruns). Don't move storage elsewhere.
-- **AI stays cheap:** Nemotron on Nebius (`NEBIUS_API_KEY`, about a cent a run) or on NVIDIA's free API (`NVIDIA_API_KEY`). Claude through Netlify AI Gateway is an opt-in (`MISKONTEXT_PROVIDER=gateway`) because it costs much more. Don't make an expensive provider the default.
-- No logins or accounts. Judges must reach a full run with zero setup.
+- **AI stays cheap.** Three levels, all Nemotron on Nebius (`NEBIUS_API_KEY`): 🌱 Trainee = Nano, light thinking; 🧑‍💻 Junior = Super, light thinking; 🎓 Senior = Ultra, deep thinking. A full run is about 3¢. Claude Haiku via Netlify AI Gateway is wired up (owner-only custom dummies, capped at `GATEWAY_CREDIT_CAP` credits, falls back to Nano) but AI Gateway isn't available on the free Netlify plan. Don't make an expensive model the default.
+- **Netlify credits are scarce** (free plan, 300/month, resets the 10th; 0 credits pauses every site on the account). A production deploy costs 15. Batch changes into few production deploys.
+- **Accounts are optional.** Judges must reach a full run with zero setup. Signed-in users get run history (runs made in the same browser before signing in are added on sign-in), saved setups, higher limits and up to 3 custom dummies. The owner (`OWNER_EMAIL`) has no limits and can use owner-only models (Ultra, deep thinking) in custom dummies.
+- **Spending guard** (`netlify/lib/config.ts` `LIMITS`): a daily public AI budget (`DAILY_BUDGET_USD`, $1), 10 runs a day per visitor and 25 per account, a 40k character doc limit for visitors (120k signed in). Identical reruns reuse the saved report for free. Never remove these before payments exist.
 - Everything in English. No third-party trademarks, characters or logos.
 
 ## Commands
@@ -31,32 +33,47 @@ npm run build
 npm run check        # typecheck + tests + build; run before every commit
 ```
 
-Real AI needs `NEBIUS_API_KEY` (or `NVIDIA_API_KEY`) in `.env` locally and in the site's environment variables on Netlify (Functions scope, secret).
+Real AI needs `NEBIUS_API_KEY` in `.env` locally and in the site's environment variables on Netlify. See `.env.example` for the rest (owner account, limits). `npm run owner:password` prints the owner's password hash; the password itself is never stored or shown.
+
+**Test locally, then production.** Draft deploys (`netlify deploy` without `--prod`) get no database, so every function fails there with `MissingDatabaseConnectionError` (a 502). Behind the team login, the server can't call its own background function (401), so the browser starts the worker instead (`src/api.ts`).
 
 ## Layout
 
 ```
 src/                     React UI (Vite)
-  App.tsx                shell and routing (?run=<id>)
-  SetupScreen.tsx        samples, task, docs (paste or upload), dummy picker
+  App.tsx                shell, routing (?run=<id>, ?account), signed-in state
+  SetupScreen.tsx        samples, recent runs, saved setups, task, docs (paste, upload, GitHub import), dummy picker, limits
+  MyStuff.tsx            recent runs strip and saved-setups bar
+  handoff.ts             carries a run's or setup's task/docs/dummies into the form ("Edit and run again")
+  AuthDialog.tsx         sign in / sign up
+  AccountScreen.tsx      my runs, saved setups, custom dummies, usage, password, owner's site spend
+  CustomDummyEditor.tsx  name, description, level, AI agent mode, model, thinking, cost estimate
   RunScreen.tsx          polling, before/after, combined report, answer-and-rerun
   Lane.tsx               one dummy's animated walk through the steps
   report.ts              pure helpers: merge questions, unused docs, team-answers doc
   files.ts               reads uploaded .md/.txt files and .zip archives into docs
   samples/index.ts       Lantern (code) and Northwind (support) samples with team answers
 shared/                  code used by both UI and functions
-  dummies.ts             public dummy roster (ids, labels)
+  dummies.ts             levels, legacy dummies, model catalog and prices, custom dummy schema
   schema.ts              zod schemas: input, model output, API views
-  verify.ts              honesty layer: unverifiable quotes become crashes
+  verify.ts              honesty layer: unverifiable quotes become crashes; one quote backs at most 2 steps
 netlify/
   functions/runs.mts       POST /api/runs: validate, store, start the worker
   functions/run.mts        GET /api/runs/:id: run + per-dummy status (UI polls it)
   functions/run-worker.mts background function: runs dummies, saves reports
   functions/retry.mts      POST /api/runs/:id/retry: requeue failed or stuck dummies
-  lib/ai.ts               picks the provider and runs the honesty checks
-  lib/providers/openai-compatible.ts Nemotron on Nebius or NVIDIA (JSON schema, one repair retry)
-  lib/providers/gateway.ts opt-in Claude through AI Gateway (paid)
-  lib/dummies.ts          persona prompts
+  functions/auth.mts       POST /api/auth/signup|login|logout (rate-limited)
+  functions/me.mts         /api/me: account, settings, runs, password, custom dummies, saved setups, run claiming, owner's example pick
+  functions/example.mts    GET /api/example: the run the home page links as its example (owner picks it on a run page)
+  functions/import-github.mts POST /api/import/github: picks up to 12 docs from a public repo
+  lib/auth.ts             sessions (HttpOnly cookie, sha256 in DB), sign up/in, owner bootstrap
+  lib/passwords.ts        scrypt hashing
+  lib/config.ts           dummy id -> stored setup, cache key, spending limits
+  lib/github.ts           repo URL parsing and doc ranking
+  lib/ai.ts               picks the model, gateway cap and fallback, cost, honesty checks
+  lib/providers/nebius.ts Nemotron models (JSON schema, one repair retry)
+  lib/providers/gateway.ts Claude Haiku through AI Gateway (paid Netlify plans only)
+  lib/dummies.ts          persona prompts; bump PROMPT_VERSION when prompts or verify.ts rules change
   lib/db.ts               Netlify Database queries
   lib/worker.ts           starts the background worker for a run
   lib/mock.ts             local-only fake AI for MISKONTEXT_MOCK=1
@@ -82,7 +99,8 @@ All `netlify-*` skills come from Netlify's official skill set: the CLI installs 
 - AI calls only in functions, never in the browser. Slow AI work goes in the background worker, never in a synchronous function (60s limit).
 - Model output is validated against the zod schema in `shared/schema.ts`. Keep that schema free of min/max/regex constraints so structured outputs stay compatible; put rules in `verify.ts` instead.
 - Never edit, rename or delete an applied migration. Add a new one with `netlify database migrations new -d "<purpose>"`.
-- Each run is 4 AI calls (Nebius is paid per token; NVIDIA's free tier allows about 40 requests a minute). Keep the rate limit on `POST /api/runs`.
+- Each run is up to 6 AI calls. Keep the rate limits and the spending guard on `POST /api/runs`.
+- Every state-changing endpoint requires a JSON body (blocks cross-site form posts). Owner-only models are enforced on the server, both when saving a custom dummy and when running it.
 - Polish goes into the run and report screens. Don't add infrastructure the demo doesn't show.
 
 ## Git

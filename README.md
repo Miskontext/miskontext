@@ -8,18 +8,21 @@ You find out whether the job is **doable**, **doable with help**, or **impossibl
 
 ## The dummies
 
-| | Dummy | How it reads your docs |
-|---|---|---|
-| 🧑‍💼 | Day-one newcomer | Smart, but knows nothing about your project or team |
-| 🌍 | Non-native speaker | Trips on idioms, jargon and acronyms |
-| ⏱️ | Impatient lead | Reads headings, lists and bold text only |
-| 🤖 | AI agent | Follows everything literally and can't ask anyone |
+| | Dummy | How it reads your docs | Runs on |
+|---|---|---|---|
+| 🌱 | Trainee | New to the trade: every term and step must be spelled out | NVIDIA Nemotron Nano, light thinking |
+| 🧑‍💻 | Junior | Knows the trade's tools, nothing about your team | NVIDIA Nemotron Super, light thinking |
+| 🎓 | Senior | Fills in the craft; stops only on facts only your team knows | NVIDIA Nemotron Ultra, deep thinking |
+
+Signed in, you get your run history, **saved setups** (a task, docs and dummies you can load again), "Edit and run again" on any run, and up to three **custom dummies**: describe who they are, pick a level, the model and how hard it thinks, and turn on **AI agent mode** (follows the docs literally, can't ask anyone).
+
+Docs come from pasting, files, a `.zip`, or a **public GitHub repo** (Miskontext picks the README, contributing guide and docs folder).
 
 ## Built on Netlify
 
-- **NVIDIA Nemotron** (on Nebius, about a cent a run) plays the dummies. Every report is checked against your docs, so a quote that doesn't exist becomes a crash.
-- **Netlify AI Gateway** is an optional switch (`MISKONTEXT_PROVIDER=gateway`) to run the dummies on Claude instead.
-- **Netlify Database** stores runs and each dummy's progress, so results appear as each dummy finishes and reports can be shared by link.
+- **NVIDIA Nemotron** on Nebius plays all three dummies. Every report is checked against your docs: a quote that doesn't exist, or one quote stretched over many steps, becomes a crash. When the docs don't fit the task at all, the report says so.
+- **Netlify Database** stores runs, each dummy's progress and cost, accounts, sessions, saved setups and custom dummies. Results appear as each dummy finishes, reports can be shared by link, and an identical rerun reuses the saved report for free.
+- **Netlify Functions** with built-in rate limits and a background worker do the slow AI work; a daily budget keeps the free demo affordable.
 
 Miskontext simulates gaps in documentation. It doesn't measure real people.
 
@@ -34,7 +37,7 @@ npm run db:migrate   # set up the local database
 npm run dev
 ```
 
-Copy `.env.example` to `.env` and add a Nebius key (or a free NVIDIA key), or use `npm run dev:mock` to try the flow without any AI. See `.agents/skills/miskontext-ship/SKILL.md` for deploying.
+Copy `.env.example` to `.env` and add a Nebius key, or use `npm run dev:mock` to try the flow without any AI. See `.agents/skills/miskontext-ship/SKILL.md` for deploying.
 
 ```bash
 npm run check   # typecheck, tests, build

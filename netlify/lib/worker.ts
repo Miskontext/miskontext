@@ -6,5 +6,6 @@ export async function startWorker(requestUrl: string, runId: string): Promise<bo
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ runId }),
   });
+  if (!res.ok) console.error(`[worker] start failed for ${runId}: HTTP ${res.status}`);
   return res.ok;
 }

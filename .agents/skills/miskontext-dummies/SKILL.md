@@ -15,30 +15,29 @@ A dummy is a persona prompt plus a shared set of rules. It attempts a task using
 | Persona prompts and shared rules | `netlify/lib/dummies.ts` |
 | Report schema (structured output) | `shared/schema.ts` → `DummyReportSchema` |
 | Honesty checks | `shared/verify.ts` |
-| Model call | `netlify/lib/ai.ts` |
+| Model call, fallback, cost | `netlify/lib/ai.ts`, `netlify/lib/providers/` |
+| Level → model mapping, prices | `shared/dummies.ts` (`LEVEL_AI`, `MODELS`) |
 | Samples (Lantern, Northwind) and their team answers | `src/samples/index.ts` |
 
-## Add a dummy
+## The levels
 
-1. Add the id to `DUMMY_IDS` and its label in `DUMMIES` (`shared/dummies.ts`).
-2. Add its persona to `PERSONAS` (`netlify/lib/dummies.ts`). Describe what the persona knows, what blocks it, and how it reads. Don't repeat the shared rules.
-3. Run it on the Lantern sample and check it behaves differently from the others in a believable way.
+1. 🌱 **Trainee**: needs every trade term and step spelled out. Crashes on jargon ("PR", "staging", "net 15").
+2. 🧑‍💻 **Junior**: knows the trade, nothing about the team. Crashes on missing team facts.
+3. 🎓 **Senior**: decides the craft alone (tools, formats, process). Crashes only on facts that must come from the team: access, people, exact values, links, and which source wins in a contradiction.
 
-## What a good report looks like (on the Lantern sample)
+Personas live in `LEVEL_PERSONAS` (`netlify/lib/dummies.ts`). Custom dummies add a user description (fenced in `<persona>`, placed before the shared rules) and optional **AI agent mode** (`STRICT_MODE`). Old runs used the legacy ids (newcomer, non_native, skimmer, agent); keep them so old share links still render.
 
-Lantern has planted gaps. A good newcomer run crashes on at least:
-- "the standard env file from the usual place" (where? who?)
-- "deploy like always" and "ping the usual person" (how? who?)
-- who reviews PRs ("someone from the core team")
+After any prompt or `verify.ts` change, bump `PROMPT_VERSION`, or the reuse cache serves old reports.
 
-…and reports the **contradiction**: README says port 3000, the setup guide says 5173.
+Small models (Nano) pad reports by quoting one real but unrelated line for many steps; `verify.ts` caps a quote at 2 steps. Tasks the docs don't cover should get verdict `impossible` and a summary starting "These docs don't cover this task." (the UI banner keys on that phrase and on low coverage).
 
-It should **find** (✅ with a quote): the login page path `src/pages/Login.tsx`, `npm install` / `npm run dev`, and "Don't merge your own PRs."
+## What a good report looks like
 
-Persona differences to expect:
-- **Skimmer** misses "Don't merge your own PRs" if it's buried in a paragraph. In Lantern it's bold, so the skimmer should see it.
-- **Non-native** crashes on idioms like "ping", "grab", "ask around".
-- **Agent** crashes on every vague word ("usual", "standard", "like always") and on any missing credential.
+On Lantern, a junior crashes on "the standard env file from the usual place", "deploy like always", "ping the usual person" and who reviews PRs, and reports the port 3000 vs 5173 **contradiction**. It finds `npm install` / `npm run dev` and "Don't merge your own PRs."
+
+On the freelance zip (`examples/freelance-handoff`, answer key next to it), a senior asks about credentials, the staging password, the "usual inbox", the live branch name, the terracotta hex and where the invoice goes, and lists the launch date, payment terms and revision contradictions. It should **not** ask about video formats, testing tools or how sign-off "works".
+
+Expect: trainee crashes ≥ junior crashes ≥ senior crashes on most docs, with the senior's questions the most team-specific.
 
 ## Tuning rules
 
@@ -46,7 +45,7 @@ Persona differences to expect:
 - Never loosen `verify.ts` to make results look better. If the model keeps citing quotes that don't exist, tighten the prompt ("copy word for word from a single doc").
 - Keep the schema free of zod min/max/regex. Structured outputs may not support them; enforce rules in `verify.ts`.
 - The model and effort are set in `netlify/lib/ai.ts` (`MISKONTEXT_MODEL` env var overrides the model). Change effort only after comparing runs on the sample.
-- Each run of four dummies is four model calls. Test with one dummy while iterating.
+- Each run is one model call per dummy (three levels by default). Test with one dummy while iterating; change the task text to skip the reuse cache, or bump `PROMPT_VERSION` after prompt edits.
 
 ## Verify
 

@@ -26,7 +26,7 @@ netlify deploy --prod        # production
 ## Before submitting
 
 - [ ] Production URL works in a private window, on desktop and on a phone.
-- [ ] "Try a sample project" → "Crash test it" finishes with all four dummies.
+- [ ] "Try a sample project" → "Crash test it" finishes with the trainee, junior and senior.
 - [ ] No login required anywhere.
 - [ ] Rate limit on `POST /api/runs` is in place (each run is 4 paid AI calls).
 - [ ] Footer line about simulating doc gaps is visible.
@@ -52,3 +52,17 @@ Draft lines:
 ## After the deadline (Dec 14, 11:59pm PT)
 
 **Do not publish any production deploy** until winners are announced (Dec 18). Preview deploys and local work are fine.
+
+## Before submitting: make the site public
+
+The site is kept private with Netlify team login until submission. Judging requires it to be public, so turn it off (dashboard: Project configuration → Access & security → Visitor access, or `netlify api updateSite` with `sso_login: false`) and open it in a private browser window to confirm.
+
+## Credits (free plan)
+
+300 credits a month (period Dec 10 → Jan 10). Each production deploy costs 15; deploy previews are free. At zero, Netlify pauses every site on the account. Test with `netlify deploy` (preview) and keep production deploys rare.
+
+## Hard-won notes (Dec 11)
+
+- Draft deploys have no database, so they can't test anything. Test locally (`npm run dev`, real AI or `dev:mock`), then deploy to production in as few deploys as possible (15 credits each, 300/month on the free plan).
+- The home page example is picked in the app: sign in as the owner, open a good run, click "⭐ Use as home page example". No deploy needed.
+- Owner password: `npm run owner:password`, then `netlify env:set OWNER_PASSWORD_HASH <hash>` (hashes use `:`, so no quoting trouble). Env changes need a deploy to reach functions.

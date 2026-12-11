@@ -13,7 +13,8 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "check": "npm run typecheck && npm test && npm run build"
+    "check": "npm run typecheck && npm test && npm run build",
+    "owner:password": "node scripts/owner-password.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.20.0",

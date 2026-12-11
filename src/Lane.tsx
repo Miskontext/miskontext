@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { DUMMIES } from "../shared/dummies.ts";
+import { modelLabel } from "../shared/dummies.ts";
 import type { DummyRunView, Step } from "../shared/schema.ts";
 
 export const VERDICT_LABEL = {
@@ -33,7 +33,7 @@ function useReveal(steps: Step[] | undefined, animate: boolean) {
 }
 
 export function Lane({ lane, animate }: { lane: DummyRunView; animate: boolean }) {
-  const info = DUMMIES[lane.dummy];
+  const info = lane.meta;
   const steps = lane.report?.steps;
   const { shown, done, skip } = useReveal(steps, animate);
   const visible = steps?.slice(0, shown) ?? [];
@@ -49,6 +49,7 @@ export function Lane({ lane, animate }: { lane: DummyRunView; animate: boolean }
         <div>
           <h3>{info.label}</h3>
           <p className="lane-blurb">{info.blurb}</p>
+          {lane.model && <p className="lane-model">{modelLabel(lane.model)}</p>}
         </div>
         {lane.report && (
           <span className={`crash-count ${crashes > 0 ? "has-crashes" : ""}`} aria-label={`${crashes} crashes`}>

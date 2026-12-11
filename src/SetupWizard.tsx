@@ -415,7 +415,8 @@ function DocsStep({
       }
       addDocs(loaded, loaded.length === 1 ? loaded[0]!.name : "your files");
       const zip = [...files].find((f) => /\.zip$/i.test(f.name));
-      if (zip) nameFrom(zip.name.replace(/\.zip$/i, ""));
+      // "name (3).zip" is a browser download copy: drop the " (3)".
+      if (zip) nameFrom(zip.name.replace(/\.zip$/i, "").replace(/ \(\d+\)$/, ""));
       if (skipped > 0) setMsg((m) => m && { ok: false, text: `${m.text} Skipped ${skipped} other files.` });
     } catch {
       setMsg({ ok: false, text: "Couldn't open that file. Is the zip damaged?" });

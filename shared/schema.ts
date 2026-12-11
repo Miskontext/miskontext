@@ -86,9 +86,12 @@ export interface RunView {
 
 // ---------- Accounts ----------
 
+/** New passwords need this many characters; signing in accepts any existing password. */
+export const MIN_PASSWORD = 10;
+
 export const CredentialsSchema = z.object({
   email: z.string().trim().toLowerCase().email().max(200),
-  password: z.string().min(10).max(200),
+  password: z.string().min(1).max(200),
 });
 
 export const ChangePasswordSchema = z.object({

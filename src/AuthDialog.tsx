@@ -55,7 +55,7 @@ export function AuthDialog({ open, onClose, onDone }: { open: boolean; onClose: 
             type="password"
             autoComplete={mode === "login" ? "current-password" : "new-password"}
             required
-            minLength={10}
+            minLength={mode === "signup" ? 10 : undefined}
             value={password}
             onChange={(e) => setPassword(e.target.value)}
           />

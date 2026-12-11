@@ -42,7 +42,7 @@ export function AuthDialog({ open, onClose, onDone }: { open: boolean; onClose: 
         </div>
         <p className="muted small">
           {mode === "login"
-            ? "Your runs, your setup draft and your custom dummies are saved to your account."
+            ? "Your runs, the docs you test and your custom dummies are saved to your account."
             : "Accounts are free. You get your run history, more runs per day, and custom dummies."}
         </p>
         <label className="field">

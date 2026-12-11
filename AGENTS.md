@@ -15,7 +15,8 @@ It's an entry for **Netlify Unwrapped, Track 2 (work tools)**. The plan and sche
 - **Netlify Database must power core features** (runs, live progress, reports, reruns). Don't move storage elsewhere.
 - **AI stays cheap.** Three levels, all Nemotron on Nebius (`NEBIUS_API_KEY`): 🌱 Trainee = Nano, light thinking; 🧑‍💻 Junior = Super, light thinking; 🎓 Senior = Ultra, deep thinking. A full run is about 3¢. Claude Haiku via Netlify AI Gateway is wired up (owner-only custom dummies, capped at `GATEWAY_CREDIT_CAP` credits, falls back to Nano) but AI Gateway isn't available on the free Netlify plan. Don't make an expensive model the default.
 - **Netlify credits are scarce** (free plan, 300/month, resets the 10th; 0 credits pauses every site on the account). A production deploy costs 15. Batch changes into few production deploys.
-- **Accounts are optional.** Judges must reach a full run with zero setup. Signed-in users get run history (runs made in the same browser before signing in are added on sign-in), a setup draft saved to their account, higher limits and up to 3 custom dummies. The owner (`OWNER_EMAIL`) has no limits and can use owner-only models (Ultra, deep thinking) in custom dummies.
+- **Accounts are optional.** Judges must reach a full run with zero setup. Signed-in users get run history (runs made in the same browser before signing in are added on sign-in), saved contexts, higher limits and up to 3 custom dummies. The owner (`OWNER_EMAIL`) has no limits and can use owner-only models (Ultra, deep thinking) in custom dummies.
+- **Saved contexts** (`contexts` table) are a signed-in user's doc sets, saved only when a run starts: identical docs reuse one, docs opened from a context and edited update it, anything else makes a new one (max `MAX_CONTEXTS`, 20; past that the run still starts and nothing is saved). Claimed runs become contexts too. Private to their owner: every query filters by `user_id`.
 - **Spending guard** (`netlify/lib/config.ts` `LIMITS`): a daily public AI budget (`DAILY_BUDGET_USD`, $1), 10 runs a day per visitor and 25 per account, a 40k character doc limit for visitors (120k signed in). Identical reruns reuse the saved report for free. Never remove these before payments exist.
 - Everything in English. No third-party trademarks, characters or logos.
 
@@ -41,14 +42,18 @@ Real AI needs `NEBIUS_API_KEY` in `.env` locally and in the site's environment v
 
 ```
 src/                     React UI (Vite)
-  App.tsx                shell, routing (?run=<id>, ?account), signed-in state
+  App.tsx                shell, routing (?run=<id>, ?runs, ?contexts, ?dummies; old ?account goes to ?runs), top bar
   HomeScreen.tsx         hero, one-click samples, recent runs, and the button that opens the setup wizard
-  SetupWizard.tsx        3 steps: task, docs (collapsed list; upload, write, import from a link), who tests it
-  draft.ts               the wizard's draft, saved automatically (browser + account, newest wins)
+  SetupWizard.tsx        3 steps: docs (saved-context picker; upload, write, import from a link), task, who tests it.
+                         Opens empty, asks before discarding, saves nothing itself
+  suggest.ts             free task suggestions read from the docs' headings (no AI)
   MyStuff.tsx            recent runs strip
-  handoff.ts             carries a run's task/docs/dummies into the wizard ("Edit and run again")
+  handoff.ts             carries task/docs/dummies/context into the wizard ("Edit and run again", "Test again")
   AuthDialog.tsx         sign in / sign up
-  AccountScreen.tsx      my runs, custom dummies, usage, password, owner's site spend
+  UserMenu.tsx           round account button: email, owner's AI spend, change password, sign out (page links on phones)
+  MyRunsScreen.tsx       run history and usage
+  MyContextsScreen.tsx   saved contexts: rename, view docs, test again, delete
+  MyDummiesScreen.tsx    custom dummies
   CustomDummyEditor.tsx  name, description, level, AI agent mode, model, thinking, cost estimate
   RunScreen.tsx          polling, before/after, combined report, answer-and-rerun
   Lane.tsx               one dummy's animated walk through the steps
@@ -65,8 +70,8 @@ netlify/
   functions/run-worker.mts background function: runs dummies, saves reports
   functions/retry.mts      POST /api/runs/:id/retry: requeue failed or stuck dummies
   functions/auth.mts       POST /api/auth/signup|login|logout (rate-limited)
-  functions/me.mts         /api/me: account, settings, runs, password, custom dummies, setup draft, run claiming, owner's example pick
-  functions/example.mts    GET /api/example: the run the home page links as its example (owner picks it on a run page)
+  functions/me.mts         /api/me: account, settings, runs, password, custom dummies, saved contexts, run claiming
+  functions/example.mts    GET /api/example: the home page's example (owner's newest finished sample run, reruns first)
   functions/import-link.mts POST /api/import: a GitHub repo (up to 12 docs) or any public page (one doc)
   lib/auth.ts             sessions (HttpOnly cookie, sha256 in DB), sign up/in, owner bootstrap
   lib/passwords.ts        scrypt hashing
@@ -78,6 +83,7 @@ netlify/
   lib/providers/gateway.ts Claude Haiku through AI Gateway (paid Netlify plans only)
   lib/dummies.ts          persona prompts; bump PROMPT_VERSION when prompts or verify.ts rules change
   lib/db.ts               Netlify Database queries
+  lib/contexts.ts         saved contexts: docs fingerprint and default name
   lib/worker.ts           starts the background worker for a run
   lib/mock.ts             local-only fake AI for MISKONTEXT_MOCK=1
   database/migrations/    SQL migrations, applied automatically on deploy

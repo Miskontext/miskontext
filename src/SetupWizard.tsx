@@ -1,20 +1,43 @@
-import { useEffect, useRef, useState, type DragEvent, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent } from "react";
 import { CUSTOM_PREFIX, LEVELS, LEVEL_AI, LEVEL_IDS, MODELS, type DummyId } from "../shared/dummies.ts";
-import type { Doc, DraftInput, MeView } from "../shared/schema.ts";
-import { createRun, importLink } from "./api.ts";
-import type { SaveState } from "./draft.ts";
+import { MAX_CONTEXTS, type ContextSummary, type Doc, type MeView } from "../shared/schema.ts";
+import { createRun, fetchContext, fetchContexts, importLink } from "./api.ts";
 import { MAX_DOC_CHARS, MAX_DOCS, readDocFiles } from "./files.ts";
+import { suggestTasks } from "./suggest.ts";
 
-// The three-step setup: 1. the task, 2. the docs, 3. who tests it. Everything is
-// saved as a draft while you go (see draft.ts), so closing loses nothing.
+// The three-step setup: 1. the docs, 2. the task, 3. who tests it. It opens
+// empty. Nothing is saved until the test starts; then, for signed-in users, the
+// server keeps the docs as a saved context.
 
-const STEPS = ["Task", "Docs", "Who tests it"] as const;
+const STEPS = ["Docs", "Task", "Who tests it"] as const;
 
-const TASK_IDEAS = [
+const TASK_EXAMPLES = [
   "Fix a typo on the login page and get it live",
   "Answer a customer who wants a refund",
   "Hand the project over to a new freelancer",
 ];
+
+export interface Setup {
+  task: string;
+  docs: { name: string; content: string }[];
+  dummies: string[];
+  /** The saved context the docs came from, so running updates it instead of saving a copy. */
+  contextId: string | null;
+  /** A name for a new saved context, e.g. the imported repo. */
+  contextName: string | null;
+}
+
+export const emptySetup = (dummies: string[] = [...LEVEL_IDS]): Setup => ({
+  task: "",
+  docs: [],
+  dummies,
+  contextId: null,
+  contextName: null,
+});
+
+const hasContent = (s: Setup) => s.task.trim().length > 0 || s.docs.length > 0;
+
+type SetSetup = (u: (s: Setup) => Setup) => void;
 
 interface Choice {
   id: DummyId;
@@ -46,61 +69,89 @@ const k = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(n >= 10_000 ? 0 : 1)
 
 export function SetupWizard({
   open,
+  initial,
   me,
-  draft,
-  setDraft,
-  saveState,
-  onClear,
   onClose,
   onStarted,
   onSignIn,
   note,
 }: {
   open: boolean;
+  /** What to start from; empty when null. */
+  initial: Setup | null;
   me: MeView | null;
-  draft: DraftInput;
-  setDraft: (u: DraftInput | ((d: DraftInput) => DraftInput)) => void;
-  saveState: SaveState;
-  onClear: () => void;
   onClose: () => void;
   onStarted: (id: string) => void;
   onSignIn: () => void;
-  /** Shown at the top, e.g. "Loaded from your run." */
+  /** Shown at the top, e.g. "Loaded from run #…". */
   note?: string | null;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const [setup, setSetupState] = useState<Setup>(emptySetup);
   const [step, setStep] = useState(0);
   const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [contexts, setContexts] = useState<ContextSummary[] | null>(null);
+  const setSetup: SetSetup = (u) => setSetupState(u);
+
+  const defaultDummies = () => {
+    const saved = me?.settings.dummies ?? [];
+    return saved.length > 0 ? saved : [...LEVEL_IDS];
+  };
 
   useEffect(() => {
     const d = ref.current;
     if (!d) return;
     if (open && !d.open) {
-      d.showModal();
-      setStep(0);
+      const start = initial ?? emptySetup(defaultDummies());
+      setSetupState({ ...start, dummies: start.dummies.length ? start.dummies : defaultDummies() });
+      setStep(initial?.docs.length ? 1 : 0);
       setTried(false);
       setError(null);
+      setBusy(false);
+      setContexts(null);
+      // Saved contexts, fetched once per opening.
+      if (me?.user) fetchContexts().then(setContexts, () => setContexts([]));
+      d.showModal();
     }
     if (!open && d.open) d.close();
+    // `initial` and `me` are read when the wizard opens, not tracked after.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
+
+  // Unsaved work: warn before the tab is closed or reloaded.
+  const dirty = open && !busy && hasContent(setup);
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    addEventListener("beforeunload", warn);
+    return () => removeEventListener("beforeunload", warn);
+  }, [dirty]);
+
+  const requestClose = () => {
+    if (hasContent(setup) && !confirm("Discard this setup? The docs and task aren't saved until you run the test.")) return;
+    onClose();
+  };
 
   const choices = choicesFor(me);
   const available = new Set(choices.map((c) => c.id));
-  const picked = draft.dummies.filter((id) => available.has(id));
-  const filled = draft.docs.filter((d) => d.content.trim());
+  const picked = setup.dummies.filter((id) => available.has(id));
+  const filled = setup.docs.filter((d) => d.content.trim());
   const chars = filled.reduce((n, d) => n + d.content.length, 0);
   const maxChars = me?.limits.maxDocChars ?? Infinity;
   const outOfRuns = me?.limits.runsLeftToday === 0 || me?.limits.budgetOpen === false;
 
   const problem = [
-    draft.task.trim().length < 5 ? "Describe the task in a few words (at least 5 characters)." : null,
     filled.length === 0
       ? "Add at least one doc: upload files, paste text or import from a link."
       : chars > maxChars
         ? `Your docs are ${chars.toLocaleString("en")} characters; the limit is ${maxChars.toLocaleString("en")}. Remove some.`
         : null,
+    setup.task.trim().length < 5 ? "Describe the task in a few words (at least 5 characters)." : null,
     picked.length === 0
       ? "Pick at least one dummy."
       : outOfRuns
@@ -126,34 +177,34 @@ export function SetupWizard({
     setBusy(true);
     setError(null);
     try {
-      const id = await createRun({ task: draft.task.trim(), docs: filled, dummies: picked });
+      const id = await createRun({
+        task: setup.task.trim(),
+        docs: filled,
+        dummies: picked,
+        contextId: setup.contextId ?? undefined,
+        contextName: setup.contextName ?? undefined,
+      });
       onStarted(id);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't start the crash test.");
-    } finally {
       setBusy(false);
     }
   };
 
-  const savedLabel =
-    saveState === "saving"
-      ? "Saving…"
-      : saveState === "saved"
-        ? "Saved to your account"
-        : saveState === "local"
-          ? "Saved in this browser"
-          : saveState === "error"
-            ? "Couldn't save to your account"
-            : "";
-
   return (
-    <dialog ref={ref} className="wizard" onClose={onClose} aria-labelledby="wizard-title">
+    <dialog
+      ref={ref}
+      className="wizard"
+      aria-labelledby="wizard-title"
+      onCancel={(e) => {
+        // Escape: ask before throwing work away.
+        e.preventDefault();
+        requestClose();
+      }}
+    >
       <div className="wizard-head">
-        <h2 id="wizard-title">Test your own docs</h2>
-        <span className={`wizard-saved ${saveState === "error" ? "error" : ""}`} aria-live="polite">
-          {savedLabel}
-        </span>
-        <button type="button" className="icon" onClick={onClose} aria-label="Close">
+        <h2 id="wizard-title">Test your context</h2>
+        <button type="button" className="icon" onClick={requestClose} aria-label="Close">
           ✕
         </button>
       </div>
@@ -180,14 +231,24 @@ export function SetupWizard({
       </ol>
 
       <div className="wizard-body">
-        {note && step === 0 && <p className="notice">{note}</p>}
-        {step === 0 && <TaskStep draft={draft} setDraft={setDraft} onEnter={next} />}
-        {step === 1 && <DocsStep draft={draft} setDraft={setDraft} chars={chars} maxChars={maxChars} me={me} />}
+        {note && step <= 1 && <p className="notice">{note}</p>}
+        {step === 0 && open && (
+          <DocsStep
+            setup={setup}
+            setSetup={setSetup}
+            chars={chars}
+            maxChars={maxChars}
+            me={me}
+            contexts={contexts}
+            onSignIn={onSignIn}
+          />
+        )}
+        {step === 1 && <TaskStep setup={setup} setSetup={setSetup} docs={filled} onEnter={next} />}
         {step === 2 && (
           <DummiesStep
             choices={choices}
             picked={picked}
-            setDraft={setDraft}
+            setSetup={setSetup}
             me={me}
             onSignIn={onSignIn}
             summary={`${picked.length} ${picked.length === 1 ? "dummy" : "dummies"} · ${filled.length} ${filled.length === 1 ? "doc" : "docs"} · ${k(chars)} characters`}
@@ -206,17 +267,9 @@ export function SetupWizard({
       </div>
 
       <div className="wizard-foot">
-        {step > 0 ? (
+        {step > 0 && (
           <button type="button" className="ghost" onClick={() => (setTried(false), setStep(step - 1))}>
             Back
-          </button>
-        ) : (
-          <button
-            type="button"
-            className="link small wizard-clear"
-            onClick={() => confirm("Clear the task and docs and start over?") && onClear()}
-          >
-            Start over
           </button>
         )}
         {step < STEPS.length - 1 ? (
@@ -240,26 +293,30 @@ export function SetupWizard({
 }
 
 function TaskStep({
-  draft,
-  setDraft,
+  setup,
+  setSetup,
+  docs,
   onEnter,
 }: {
-  draft: DraftInput;
-  setDraft: (u: (d: DraftInput) => DraftInput) => void;
+  setup: Setup;
+  setSetup: SetSetup;
+  docs: Doc[];
   onEnter: () => void;
 }) {
+  const suggestions = useMemo(() => suggestTasks(docs), [docs]);
+  const ideas = suggestions.length > 0 ? suggestions : TASK_EXAMPLES;
   return (
     <div className="wizard-step">
       <label className="field">
-        <span>What should a newcomer be able to do with your docs?</span>
+        <span>What should a newcomer be able to do with these docs?</span>
         <textarea
           className="task-input"
-          value={draft.task}
+          value={setup.task}
           rows={2}
           maxLength={500}
           autoFocus
           placeholder="e.g. Fix a typo on the login page and get it live"
-          onChange={(e) => setDraft((d) => ({ ...d, task: e.target.value }))}
+          onChange={(e) => setSetup((s) => ({ ...s, task: e.target.value }))}
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.shiftKey) {
               e.preventDefault();
@@ -268,13 +325,11 @@ function TaskStep({
           }}
         />
       </label>
-      <p className="muted small">
-        Something you'd give a new hire in their first week.
-      </p>
+      <p className="muted small">Something you'd give a new hire in their first week.</p>
       <div className="task-ideas">
-        <span className="muted small">Examples:</span>
-        {TASK_IDEAS.map((t) => (
-          <button key={t} type="button" className="chip" onClick={() => setDraft((d) => ({ ...d, task: t }))}>
+        <span className="muted small">{suggestions.length > 0 ? "Suggested from your docs:" : "Examples:"}</span>
+        {ideas.map((t) => (
+          <button key={t} type="button" className="chip" onClick={() => setSetup((s) => ({ ...s, task: t }))}>
             {t}
           </button>
         ))}
@@ -284,18 +339,23 @@ function TaskStep({
 }
 
 function DocsStep({
-  draft,
-  setDraft,
+  setup,
+  setSetup,
   chars,
   maxChars,
   me,
+  contexts,
+  onSignIn,
 }: {
-  draft: DraftInput;
-  setDraft: (u: (d: DraftInput) => DraftInput) => void;
+  setup: Setup;
+  setSetup: SetSetup;
   chars: number;
   maxChars: number;
   me: MeView | null;
+  contexts: ContextSummary[] | null;
+  onSignIn: () => void;
 }) {
+  const [loadingContext, setLoadingContext] = useState<string | null>(null);
   const [openDoc, setOpenDoc] = useState<number | null>(null);
   const [linkOpen, setLinkOpen] = useState(false);
   const [link, setLink] = useState("");
@@ -303,7 +363,25 @@ function DocsStep({
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [dragging, setDragging] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
-  const docs = draft.docs;
+  const docs = setup.docs;
+  const signedIn = !!me?.user;
+
+  /** The first source of the docs names a new saved context. */
+  const nameFrom = (source: string) => setSetup((s) => (s.contextName ? s : { ...s, contextName: source }));
+
+  const loadContext = async (c: ContextSummary) => {
+    if (docs.length > 0 && !confirm(`Replace the current docs with \"${c.name}\"?`)) return;
+    setLoadingContext(c.id);
+    try {
+      const full = await fetchContext(c.id);
+      setSetup((s) => ({ ...s, docs: full.docs, contextId: full.id, contextName: full.name }));
+      setMsg({ ok: true, text: `Loaded \"${full.name}\" (${full.docs.length} ${full.docs.length === 1 ? "doc" : "docs"}).` });
+    } catch (err) {
+      setMsg({ ok: false, text: err instanceof Error ? err.message : "Couldn't load that context." });
+    } finally {
+      setLoadingContext(null);
+    }
+  };
   const room = MAX_DOCS - docs.length;
 
   /** Adds docs after the current ones, renaming duplicates and keeping the 12-doc cap. */
@@ -317,7 +395,7 @@ function DocsStep({
     });
     const kept = fresh.slice(0, room);
     const dropped = fresh.length - kept.length;
-    setDraft((d) => ({ ...d, docs: [...d.docs, ...kept] }));
+    setSetup((s) => ({ ...s, docs: [...s.docs, ...kept] }));
     setMsg({
       ok: dropped === 0,
       text:
@@ -336,6 +414,8 @@ function DocsStep({
         return;
       }
       addDocs(loaded, loaded.length === 1 ? loaded[0]!.name : "your files");
+      const zip = [...files].find((f) => /\.zip$/i.test(f.name));
+      if (zip) nameFrom(zip.name.replace(/\.zip$/i, ""));
       if (skipped > 0) setMsg((m) => m && { ok: false, text: `${m.text} Skipped ${skipped} other files.` });
     } catch {
       setMsg({ ok: false, text: "Couldn't open that file. Is the zip damaged?" });
@@ -350,6 +430,7 @@ function DocsStep({
     try {
       const result = await importLink(link);
       addDocs(result.docs, result.source);
+      nameFrom(result.source.replace(/ \(.*\)$/, ""));
       if (result.found > result.docs.length) {
         setMsg((m) => m && { ...m, text: `${m.text} (the most useful of ${result.found}; remove any you don't need)` });
       }
@@ -367,15 +448,19 @@ function DocsStep({
     const names = new Set(docs.map((d) => d.name));
     let n = docs.length + 1;
     while (names.has(`notes-${n}.md`)) n++;
-    setDraft((d) => ({ ...d, docs: [...d.docs, { name: `notes-${n}.md`, content: "" }] }));
+    setSetup((s) => ({ ...s, docs: [...s.docs, { name: `notes-${n}.md`, content: "" }] }));
     setOpenDoc(docs.length);
     setMsg(null);
   };
 
   const update = (i: number, patch: Partial<Doc>) =>
-    setDraft((d) => ({ ...d, docs: d.docs.map((doc, j) => (j === i ? { ...doc, ...patch } : doc)) }));
+    setSetup((s) => ({ ...s, docs: s.docs.map((doc, j) => (j === i ? { ...doc, ...patch } : doc)) }));
   const remove = (i: number) => {
-    setDraft((d) => ({ ...d, docs: d.docs.filter((_, j) => j !== i) }));
+    // Removing every doc starts a fresh context.
+    setSetup((s) => {
+      const rest = s.docs.filter((_, j) => j !== i);
+      return rest.length > 0 ? { ...s, docs: rest } : { ...s, docs: rest, contextId: null, contextName: null };
+    });
     setOpenDoc((o) => (o === i ? null : o !== null && o > i ? o - 1 : o));
   };
 
@@ -397,6 +482,31 @@ function DocsStep({
         void addFiles(e.dataTransfer.files);
       }}
     >
+      {signedIn && contexts && contexts.length > 0 && (
+        <details className="saved-contexts" open={docs.length === 0}>
+          <summary>Use a saved context ({contexts.length})</summary>
+          <ul>
+            {contexts.map((c) => (
+              <li key={c.id}>
+                <button
+                  type="button"
+                  className={`saved-context ${setup.contextId === c.id ? "is-on" : ""}`}
+                  disabled={loadingContext !== null}
+                  onClick={() => void loadContext(c)}
+                >
+                  <span className="saved-context-name">{c.name}</span>
+                  <span className="saved-context-meta">
+                    {loadingContext === c.id
+                      ? "Loading…"
+                      : `${c.docCount} ${c.docCount === 1 ? "doc" : "docs"} · ${k(c.chars)} chars · used ${new Date(c.lastUsedAt).toLocaleDateString(undefined, { month: "short", day: "numeric" })}`}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+
       <div className="docs-meter">
         <span>
           <strong>{docs.length}</strong> of {MAX_DOCS} docs
@@ -416,6 +526,22 @@ function DocsStep({
           <span className="muted small">Signed-in accounts can use up to 120k characters.</span>
         )}
       </div>
+
+      {me &&
+        (signedIn ? (
+          <p className="muted small save-note">
+            {contexts && contexts.length >= MAX_CONTEXTS && !setup.contextId
+              ? `You have ${MAX_CONTEXTS} saved contexts, so these docs won't be saved. Delete one in My contexts to make room.`
+              : "These docs are saved to your account when you run the test. Delete them anytime in My contexts."}
+          </p>
+        ) : (
+          <p className="muted small save-note">
+            <button type="button" className="link small" onClick={onSignIn}>
+              Sign in
+            </button>{" "}
+            to keep your contexts.
+          </p>
+        ))}
 
       <div className="add-docs" role="group" aria-label="Add docs">
         <button type="button" className="ghost" onClick={() => fileInput.current?.click()} disabled={room <= 0}>
@@ -532,22 +658,22 @@ function DocsStep({
 function DummiesStep({
   choices,
   picked,
-  setDraft,
+  setSetup,
   me,
   onSignIn,
   summary,
 }: {
   choices: Choice[];
   picked: DummyId[];
-  setDraft: (u: (d: DraftInput) => DraftInput) => void;
+  setSetup: SetSetup;
   me: MeView | null;
   onSignIn: () => void;
   summary: string;
 }) {
   const toggle = (id: DummyId) =>
-    setDraft((d) => {
-      const has = d.dummies.includes(id);
-      return { ...d, dummies: has ? d.dummies.filter((x) => x !== id) : [...d.dummies, id].slice(0, 6) };
+    setSetup((s) => {
+      const has = s.dummies.includes(id);
+      return { ...s, dummies: has ? s.dummies.filter((x) => x !== id) : [...s.dummies, id].slice(0, 6) };
     });
 
   return (

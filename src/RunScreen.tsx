@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import type { RunView } from "../shared/schema.ts";
 import type { SetupDraft } from "./handoff.ts";
-import { createRun, fetchRun, retryRun, setExampleRun } from "./api.ts";
+import { createRun, fetchRun, retryRun } from "./api.ts";
 import { Lane, VERDICT_LABEL } from "./Lane.tsx";
 import {
   coverage,
@@ -21,12 +21,10 @@ export function RunScreen({
   id,
   onOpenRun,
   onUseSetup,
-  isOwner = false,
 }: {
   id: string;
   onOpenRun: (id: string) => void;
   onUseSetup: (draft: SetupDraft) => void;
-  isOwner?: boolean;
 }) {
   const [run, setRun] = useState<RunView | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -86,13 +84,13 @@ export function RunScreen({
                 task: run.task,
                 docs: run.docs,
                 dummies: run.dummies.map((d) => d.dummy),
+                contextId: run.contextId,
                 note: `Loaded the task, ${run.docs.length} ${run.docs.length === 1 ? "doc" : "docs"} and dummies from run #${run.id}. Edit anything, then run it again.`,
               })
             }
           >
             Edit and run again
           </button>
-          {isOwner && <PinExampleButton runId={run.id} />}
           <details className="docs-peek">
             <summary>View the docs</summary>
             {run.docs.map((d) => (
@@ -170,26 +168,6 @@ function ShareButton() {
       }}
     >
       {copied ? "Link copied" : "Copy share link"}
-    </button>
-  );
-}
-
-/** Owner only: make this run the home page's "finished crash test" example. */
-function PinExampleButton({ runId }: { runId: string }) {
-  const [state, setState] = useState<"idle" | "saving" | "done" | "error">("idle");
-  return (
-    <button
-      className="ghost small"
-      disabled={state === "saving" || state === "done"}
-      onClick={() => {
-        setState("saving");
-        setExampleRun(runId).then(
-          () => setState("done"),
-          () => setState("error"),
-        );
-      }}
-    >
-      {state === "done" ? "⭐ Home page example" : state === "error" ? "Couldn't pin. Retry?" : "⭐ Use as home page example"}
     </button>
   );
 }

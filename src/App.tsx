@@ -1,22 +1,27 @@
 import { useCallback, useEffect, useState } from "react";
 import type { MeView } from "../shared/schema.ts";
-import { AccountScreen } from "./AccountScreen.tsx";
 import { claimLocalRuns, fetchMe, signOut } from "./api.ts";
-import { forgetLocalDraft } from "./draft.ts";
 import { sendToSetup, type SetupDraft } from "./handoff.ts";
 import { AuthDialog } from "./AuthDialog.tsx";
-import { RunScreen } from "./RunScreen.tsx";
 import { HomeScreen } from "./HomeScreen.tsx";
+import { MyContextsScreen } from "./MyContextsScreen.tsx";
+import { MyDummiesScreen } from "./MyDummiesScreen.tsx";
+import { MyRunsScreen } from "./MyRunsScreen.tsx";
+import { RunScreen } from "./RunScreen.tsx";
+import { SECTIONS, UserMenu, type Section } from "./UserMenu.tsx";
 
-type Route = { kind: "setup" } | { kind: "run"; id: string } | { kind: "account" };
+type Route = { kind: "home" } | { kind: "run"; id: string } | { kind: Section };
 
 function routeFromUrl(): Route {
   const q = new URLSearchParams(location.search);
   const run = q.get("run");
   if (run) return { kind: "run", id: run };
-  if (q.has("account")) return { kind: "account" };
-  return { kind: "setup" };
+  for (const s of SECTIONS) if (q.has(s.id)) return { kind: s.id };
+  if (q.has("account")) return { kind: "runs" };
+  return { kind: "home" };
 }
+
+const urlFor = (r: Route) => (r.kind === "run" ? `?run=${r.id}` : r.kind === "home" ? location.pathname : `?${r.kind}`);
 
 export function App() {
   const [route, setRoute] = useState<Route>(routeFromUrl);
@@ -35,23 +40,55 @@ export function App() {
   }, [refreshMe]);
 
   const go = (next: Route) => {
-    const url = next.kind === "run" ? `?run=${next.id}` : next.kind === "account" ? "?account" : location.pathname;
-    history.pushState(null, "", url);
+    history.pushState(null, "", urlFor(next));
     setRoute(next);
     scrollTo({ top: 0 });
   };
-  const openRun = (id: string | null) => go(id ? { kind: "run", id } : { kind: "setup" });
+  const openRun = (id: string | null) => go(id ? { kind: "run", id } : { kind: "home" });
   const openSetupWith = (draft: SetupDraft) => {
     sendToSetup(draft);
-    go({ kind: "setup" });
+    go({ kind: "home" });
   };
 
   const doSignOut = async () => {
     await signOut().catch(() => undefined);
-    // The draft lives on the account; don't leave a copy for the next person on this browser.
-    forgetLocalDraft();
     refreshMe();
-    if (route.kind === "account") go({ kind: "setup" });
+    if (route.kind !== "run") go({ kind: "home" });
+  };
+
+  const section = route.kind === "runs" || route.kind === "contexts" || route.kind === "dummies" ? route.kind : null;
+
+  const page = () => {
+    if (route.kind === "run") {
+      return <RunScreen key={route.id} id={route.id} onOpenRun={openRun} onUseSetup={openSetupWith} />;
+    }
+    if (section) {
+      if (!me) return <p className="muted">Loading…</p>;
+      if (!me.user) {
+        return (
+          <div className="account">
+            <p className="muted">Sign in to see your runs, contexts and dummies.</p>
+            <button className="primary" onClick={() => setAuthOpen(true)}>
+              Sign in
+            </button>
+          </div>
+        );
+      }
+      if (section === "runs") return <MyRunsScreen me={me} onOpenRun={openRun} />;
+      if (section === "contexts") return <MyContextsScreen onUseSetup={openSetupWith} />;
+      return <MyDummiesScreen me={me} onChanged={refreshMe} />;
+    }
+    return (
+      <HomeScreen
+        me={me}
+        onStarted={(id) => {
+          openRun(id);
+          refreshMe();
+        }}
+        onSignIn={() => setAuthOpen(true)}
+        onAccount={() => go({ kind: "runs" })}
+      />
+    );
   };
 
   return (
@@ -61,20 +98,22 @@ export function App() {
           <span className="target" aria-hidden="true" />
           <span className="wordmark">Miskontext</span>
         </button>
-        <nav className="topnav">
-          {route.kind !== "setup" && (
-            <button className="ghost new-test" onClick={() => openRun(null)}>
-              New test
-            </button>
-          )}
+        <nav className="topnav" aria-label="Main">
           {me?.user ? (
             <>
-              <button className="ghost" onClick={() => go({ kind: "account" })} title={me.user.email}>
-                {me.user.role === "owner" ? "⭐ " : ""}My runs
-              </button>
-              <button className="link small topnav-out" onClick={() => void doSignOut()}>
-                Sign out
-              </button>
+              <div className="nav-links">
+                {SECTIONS.map((s) => (
+                  <button
+                    key={s.id}
+                    className={`nav-link ${section === s.id ? "is-on" : ""}`}
+                    aria-current={section === s.id ? "page" : undefined}
+                    onClick={() => go({ kind: s.id })}
+                  >
+                    {s.label}
+                  </button>
+                ))}
+              </div>
+              <UserMenu me={me} current={section} onNavigate={(s) => go({ kind: s })} onSignOut={() => void doSignOut()} />
             </>
           ) : (
             me && (
@@ -85,33 +124,7 @@ export function App() {
           )}
         </nav>
       </header>
-      <main className="page">
-        {route.kind === "run" ? (
-          <RunScreen
-            key={route.id}
-            id={route.id}
-            onOpenRun={openRun}
-            onUseSetup={openSetupWith}
-            isOwner={me?.user?.role === "owner"}
-          />
-        ) : route.kind === "account" ? (
-          me ? (
-            <AccountScreen me={me} onChanged={refreshMe} onOpenRun={openRun} />
-          ) : (
-            <p className="muted">Loading…</p>
-          )
-        ) : (
-          <HomeScreen
-            me={me}
-            onStarted={(id) => {
-              openRun(id);
-              refreshMe();
-            }}
-            onSignIn={() => setAuthOpen(true)}
-            onAccount={() => go({ kind: "account" })}
-          />
-        )}
-      </main>
+      <main className="page">{page()}</main>
       <footer className="footer">
         Miskontext simulates gaps in your docs with AI dummies. It doesn't measure real people.
       </footer>
@@ -120,7 +133,7 @@ export function App() {
         onClose={() => setAuthOpen(false)}
         onDone={() => {
           setAuthOpen(false);
-          // Runs made in this browser before signing in now belong to the account.
+          // Runs made in this browser before signing in now belong to the account (and save their contexts).
           claimLocalRuns()
             .catch(() => 0)
             .finally(refreshMe);

@@ -18,6 +18,13 @@ export const CreateRunSchema = z.object({
     .string()
     .regex(/^[a-f0-9]{12}$/)
     .optional(),
+  // The saved context the docs came from (updated instead of saving a copy),
+  // and a name for a new one, e.g. the imported repo. Signed-in runs only.
+  contextId: z
+    .string()
+    .regex(/^[a-f0-9]{12}$/)
+    .optional(),
+  contextName: z.string().trim().max(80).optional(),
   /** Random per-browser token; lets this browser add the run to an account later. */
   browserToken: z.string().regex(/^[A-Za-z0-9_-]{16,64}$/).optional(),
 });
@@ -79,6 +86,8 @@ export interface RunView {
   task: string;
   docs: Doc[];
   createdAt: string;
+  /** The saved context these docs belong to (only its owner can open it). */
+  contextId: string | null;
   dummies: DummyRunView[];
   /** The run this one reruns, with its per-dummy results for before/after. */
   parent: { id: string; dummies: DummyRunView[] } | null;
@@ -137,19 +146,27 @@ export interface RunSummary {
   dummies: { emoji: string; label: string; crashes: number | null; status: DummyStatus }[];
 }
 
-// ---------- Setup draft ----------
+// ---------- Saved contexts ----------
 
-/** What the user was last working on in the setup wizard; saved automatically. */
-export const DraftSchema = z.object({
-  task: z.string().max(500),
-  // Docs being written may still be empty, so no minimum length here.
-  docs: z.array(z.object({ name: z.string().max(120), content: z.string().max(60_000) })).max(12),
-  dummies: z.array(z.string().max(40)).max(6),
-});
-export type DraftInput = z.infer<typeof DraftSchema>;
-export interface Draft extends DraftInput {
-  updatedAt: string;
+/** A signed-in user can keep this many doc sets. */
+export const MAX_CONTEXTS = 20;
+
+/** A saved doc set, as listed on "My contexts" (without the doc contents). */
+export interface ContextSummary {
+  id: string;
+  name: string;
+  docCount: number;
+  chars: number;
+  docNames: string[];
+  runs: number;
+  createdAt: string;
+  lastUsedAt: string;
 }
+export interface SavedContext extends ContextSummary {
+  docs: Doc[];
+}
+
+export const RenameContextSchema = z.object({ name: z.string().trim().min(1).max(80) });
 
 /** Runs this browser made before signing in, to add to the account. */
 export const ClaimRunsSchema = z.object({

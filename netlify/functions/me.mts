@@ -5,19 +5,22 @@ import {
   ChangePasswordSchema,
   ClaimRunsSchema,
   SettingsSchema,
-  DraftSchema,
+  MAX_CONTEXTS,
+  RenameContextSchema,
   type MeView,
 } from "../../shared/schema.ts";
 import { changePassword, getUser, isJsonRequest } from "../lib/auth.ts";
 import { LIMITS, claimHash, creditPeriodStart, visitorHash } from "../lib/config.ts";
+import { contextName, docsFingerprint } from "../lib/contexts.ts";
 import {
   claimRuns,
-  runExists,
-  setExampleRunId,
   deleteCustomDummy,
-  clearDraft,
-  getDraft,
-  saveDraft,
+  deleteContext,
+  getContext,
+  listContexts,
+  renameContext,
+  saveContextForRun,
+  setRunContext,
   gatewaySpendSince,
   getSettings,
   listCustomDummies,
@@ -39,9 +42,9 @@ const json = (body: unknown, status = 200) =>
 // POST /api/me/dummies           create a custom dummy
 // PUT  /api/me/dummies/:id       update one
 // DELETE /api/me/dummies/:id     delete one
-// GET|PUT|DELETE /api/me/draft   the setup wizard's automatically saved draft
-// POST /api/me/claim             add runs this browser made before signing in
-// POST /api/me/example           owner: make a run the home page example
+// GET  /api/me/contexts          saved contexts (doc sets), newest first
+// GET|PUT|DELETE /api/me/contexts/:id  one context's docs | rename | delete
+// POST /api/me/claim             add runs this browser made before signing in (and save their contexts)
 export default async (req: Request, context: Context) => {
   const user = await getUser(req);
   const section = context.params.section ?? "";
@@ -92,36 +95,38 @@ export default async (req: Request, context: Context) => {
 
   if (req.method === "GET" && section === "runs") return json({ runs: await listUserRuns(user.id) });
 
-  if (section === "draft") {
-    if (req.method === "GET") return json({ draft: await getDraft(user.id) });
-    if (req.method === "DELETE") {
-      await clearDraft(user.id);
-      return json({ ok: true });
+  if (section === "contexts") {
+    if (req.method === "GET" && !itemId) return json({ contexts: await listContexts(user.id) });
+    if (!itemId || !/^[a-f0-9]{12}$/.test(itemId)) return json({ error: "Not found" }, 404);
+    if (req.method === "GET") {
+      const ctx = await getContext(user.id, itemId);
+      return ctx ? json({ context: ctx }) : json({ error: "Not found" }, 404);
     }
     if (req.method === "PUT") {
-      const parsed = DraftSchema.safeParse(body);
-      if (!parsed.success) return json({ error: "That draft doesn't look right." }, 400);
-      const tier = user.role === "owner" ? "owner" : "user";
-      const chars = parsed.data.docs.reduce((n, d) => n + d.content.length, 0);
-      if (chars > LIMITS.maxDocChars[tier]) return json({ error: "These docs are over your size limit." }, 413);
-      return json({ updatedAt: await saveDraft(user.id, parsed.data) });
+      const parsed = RenameContextSchema.safeParse(body);
+      if (!parsed.success) return json({ error: "Give it a name (up to 80 characters)." }, 400);
+      return (await renameContext(user.id, itemId, parsed.data.name)) ? json({ ok: true }) : json({ error: "Not found" }, 404);
     }
-  }
-
-  if (req.method === "POST" && section === "example") {
-    if (user.role !== "owner") return json({ error: "Only the owner can pick the example." }, 403);
-    const runId = (body as { runId?: unknown } | undefined)?.runId;
-    if (typeof runId !== "string" || !/^[a-f0-9]{12}$/.test(runId) || !(await runExists(runId))) {
-      return json({ error: "That run doesn't exist." }, 400);
+    if (req.method === "DELETE") {
+      return (await deleteContext(user.id, itemId)) ? json({ ok: true }) : json({ error: "Not found" }, 404);
     }
-    await setExampleRunId(runId);
-    return json({ ok: true });
   }
 
   if (req.method === "POST" && section === "claim") {
     const parsed = ClaimRunsSchema.safeParse(body);
     if (!parsed.success) return json({ claimed: 0 });
-    return json({ claimed: await claimRuns(user.id, parsed.data.runIds, claimHash(parsed.data.browserToken)!) });
+    const claimed = await claimRuns(user.id, parsed.data.runIds, claimHash(parsed.data.browserToken)!);
+    // The docs of those runs become saved contexts, like runs made while signed in.
+    for (const run of claimed) {
+      const contextId = await saveContextForRun(user.id, run.docs, {
+        name: contextName(run.docs),
+        fingerprint: docsFingerprint(run.docs),
+        newId: randomBytes(6).toString("hex"),
+        max: MAX_CONTEXTS,
+      });
+      if (contextId) await setRunContext(run.id, contextId);
+    }
+    return json({ claimed: claimed.length });
   }
 
   if (req.method === "PUT" && section === "settings") {

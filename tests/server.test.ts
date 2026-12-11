@@ -1,3 +1,4 @@
+import { contextName, docsFingerprint } from "../netlify/lib/contexts.ts";
 import { checkPublicUrl, docNameFor, htmlToText, isPrivateAddress, rawGithubUrl } from "../netlify/lib/webpage.ts";
 import { describe, expect, it } from "vitest";
 import { cacheKey, creditPeriodStart, resolveDummy } from "../netlify/lib/config.ts";
@@ -127,5 +128,26 @@ describe("link import", () => {
     expect(text).not.toMatch(/Menu|alert|x\{\}/);
     expect(docNameFor(new URL("https://docs.example.com/guide"), title)).toBe("setup-deploy.md");
     expect(docNameFor(new URL("https://raw.githubusercontent.com/o/r/main/SETUP.md"), null)).toBe("SETUP.md");
+  });
+});
+
+describe("saved contexts", () => {
+  const a = { name: "README.md", content: "# Lantern\nRun it." };
+  const b = { name: "setup.md", content: "Install things." };
+
+  it("gives the same docs the same fingerprint, in any order", () => {
+    expect(docsFingerprint([a, b])).toBe(docsFingerprint([b, a]));
+    expect(docsFingerprint([a, b])).not.toBe(docsFingerprint([a, { ...b, content: "Install other things." }]));
+    expect(docsFingerprint([a])).toMatch(/^[a-f0-9]{64}$/);
+  });
+
+  it("names a context from the hint, then the README title, then the first file", () => {
+    expect(contextName([a, b], "netlify/cli")).toBe("netlify/cli");
+    expect(contextName([b, a])).toBe("Lantern");
+    expect(contextName([b, { name: "notes.txt", content: "plain" }])).toBe("setup + 1 more");
+    const brand = { name: "brand-guidelines.md", content: "# Brand guidelines" };
+    const brief = { name: "client-brief.md", content: "# Juniper & Rye — Website Refresh" };
+    expect(contextName([brand, brief])).toBe("Juniper & Rye — Website Refresh");
+    expect(contextName([{ name: "x.md", content: "# A very long title ".repeat(10) }]).length).toBeLessThanOrEqual(80);
   });
 });

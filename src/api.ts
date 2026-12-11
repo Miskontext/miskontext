@@ -1,5 +1,5 @@
 import type { CustomDummy, SavedCustomDummy } from "../shared/dummies.ts";
-import type { CreateRunInput, Doc, Draft, DraftInput, MeView, RunSummary, RunView, Settings } from "../shared/schema.ts";
+import type { ContextSummary, CreateRunInput, Doc, MeView, RunSummary, RunView, SavedContext, Settings } from "../shared/schema.ts";
 
 async function call<T>(path: string, init?: { method?: string; body?: unknown }): Promise<T> {
   const res = await fetch(path, {
@@ -116,9 +116,10 @@ export const updateCustomDummy = async (id: string, d: CustomDummy) =>
   (await call<{ dummy: SavedCustomDummy }>(`/api/me/dummies/${id}`, { method: "PUT", body: d })).dummy;
 export const deleteCustomDummy = (id: string) => call(`/api/me/dummies/${id}`, { method: "DELETE" });
 
-export const fetchDraft = async () => (await call<{ draft: Draft | null }>("/api/me/draft")).draft;
-export const saveDraftRemote = (d: DraftInput) => call<{ updatedAt: string }>("/api/me/draft", { method: "PUT", body: d });
-export const clearDraftRemote = () => call("/api/me/draft", { method: "DELETE" });
+export const fetchContexts = async () => (await call<{ contexts: ContextSummary[] }>("/api/me/contexts")).contexts;
+export const fetchContext = async (id: string) => (await call<{ context: SavedContext }>(`/api/me/contexts/${id}`)).context;
+export const renameContext = (id: string, name: string) => call(`/api/me/contexts/${id}`, { method: "PUT", body: { name } });
+export const deleteContext = (id: string) => call(`/api/me/contexts/${id}`, { method: "DELETE" });
 
 export async function fetchExampleRunId(): Promise<string | null> {
   try {
@@ -127,4 +128,3 @@ export async function fetchExampleRunId(): Promise<string | null> {
     return null;
   }
 }
-export const setExampleRun = (runId: string) => call("/api/me/example", { body: { runId } });

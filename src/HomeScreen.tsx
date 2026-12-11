@@ -2,11 +2,10 @@ import { useEffect, useState } from "react";
 import { LEVEL_IDS } from "../shared/dummies.ts";
 import type { MeView } from "../shared/schema.ts";
 import { createRun, fetchExampleRunId } from "./api.ts";
-import { hasContent, useDraft } from "./draft.ts";
 import { takeSetupDraft } from "./handoff.ts";
 import { RecentRuns } from "./MyStuff.tsx";
 import { EXAMPLE_RUN_ID, SAMPLES, type Sample } from "./samples/index.ts";
-import { SetupWizard } from "./SetupWizard.tsx";
+import { SetupWizard, type Setup } from "./SetupWizard.tsx";
 
 // The home page: what Miskontext does, one-click samples, the signed-in user's
 // runs, and one button that opens the setup wizard.
@@ -22,8 +21,8 @@ export function HomeScreen({
   onSignIn: () => void;
   onAccount: () => void;
 }) {
-  const { draft, setDraft, clear, saveState } = useDraft(me);
   const [wizardOpen, setWizardOpen] = useState(false);
+  const [initial, setInitial] = useState<Setup | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -34,7 +33,13 @@ export function HomeScreen({
     // "Edit and run again" on a run page sends its setup here.
     const handoff = takeSetupDraft();
     if (handoff) {
-      setDraft({ task: handoff.task, docs: handoff.docs, dummies: handoff.dummies });
+      setInitial({
+        task: handoff.task,
+        docs: handoff.docs,
+        dummies: handoff.dummies,
+        contextId: handoff.contextId ?? null,
+        contextName: handoff.contextName ?? null,
+      });
       setNote(handoff.note ?? null);
       setWizardOpen(true);
     }
@@ -42,7 +47,6 @@ export function HomeScreen({
   }, []);
 
   const outOfRuns = me?.limits.runsLeftToday === 0 || me?.limits.budgetOpen === false;
-  const resume = hasContent(draft);
 
   const runSample = async (s: Sample) => {
     setBusy(s.id);
@@ -64,8 +68,15 @@ export function HomeScreen({
           you wrote. Every place they get stuck is a question a new teammate would have to ask.
         </p>
         <div className="hero-actions">
-          <button className="primary" onClick={() => (setNote(null), setWizardOpen(true))}>
-            {resume ? "Continue your setup" : "Test your own docs"}
+          <button
+            className="primary"
+            onClick={() => {
+              setNote(null);
+              setInitial(null);
+              setWizardOpen(true);
+            }}
+          >
+            Test your context
           </button>
           {exampleId && (
             <button type="button" className="link" onClick={() => onStarted(exampleId)}>
@@ -73,12 +84,6 @@ export function HomeScreen({
             </button>
           )}
         </div>
-        {resume && (
-          <p className="muted small resume-note">
-            Your draft: {draft.task.trim() ? `“${draft.task.trim().slice(0, 80)}”` : "no task yet"} ·{" "}
-            {draft.docs.length} {draft.docs.length === 1 ? "doc" : "docs"}
-          </p>
-        )}
       </section>
 
       {error && (
@@ -112,11 +117,8 @@ export function HomeScreen({
 
       <SetupWizard
         open={wizardOpen}
+        initial={initial}
         me={me}
-        draft={draft}
-        setDraft={setDraft}
-        saveState={saveState}
-        onClear={clear}
         onClose={() => setWizardOpen(false)}
         onStarted={(id) => {
           setWizardOpen(false);

@@ -7,8 +7,8 @@ import type {
   DummyStatus,
   RunSummary,
   RunView,
-  Draft,
-  DraftInput,
+  ContextSummary,
+  SavedContext,
   Settings,
 } from "../../shared/schema.ts";
 import type { DummyConfig } from "./config.ts";
@@ -21,6 +21,7 @@ interface RunRow {
   docs: Doc[];
   created_at: Date | string;
   parent_run_id: string | null;
+  context_id?: string | null;
 }
 
 interface DummyRow {
@@ -72,14 +73,15 @@ export async function createRun(input: {
   userId: string | null;
   visitorHash: string | null;
   claimHash: string | null;
+  contextId?: string | null;
 }): Promise<{ queued: number }> {
   const client = await db.pool.connect();
   let queued = 0;
   try {
     await client.query("BEGIN");
     await client.query(
-      "INSERT INTO runs (id, task, docs, parent_run_id, user_id, visitor_hash, claim_hash) VALUES ($1, $2, $3::jsonb, $4, $5, $6, $7)",
-      [input.id, input.task, JSON.stringify(input.docs), input.parentRunId, input.userId, input.visitorHash, input.claimHash],
+      "INSERT INTO runs (id, task, docs, parent_run_id, user_id, visitor_hash, claim_hash, context_id) VALUES ($1, $2, $3::jsonb, $4, $5, $6, $7, $8)",
+      [input.id, input.task, JSON.stringify(input.docs), input.parentRunId, input.userId, input.visitorHash, input.claimHash, input.contextId ?? null],
     );
     for (const d of input.dummies) {
       const cached = await client.query<{ model: string | null; report: DummyReport }>(
@@ -131,7 +133,7 @@ async function getDummies(runId: string): Promise<DummyRunView[]> {
 
 export async function getRun(id: string): Promise<RunView | null> {
   const [run] = await db.sql<RunRow>`
-    SELECT id, task, docs, created_at, parent_run_id FROM runs WHERE id = ${id}`;
+    SELECT id, task, docs, created_at, parent_run_id, context_id FROM runs WHERE id = ${id}`;
   if (!run) return null;
   const [dummies, parentDummies] = await Promise.all([
     getDummies(id),
@@ -142,6 +144,7 @@ export async function getRun(id: string): Promise<RunView | null> {
     task: run.task,
     docs: run.docs,
     createdAt: new Date(run.created_at).toISOString(),
+    contextId: run.context_id ?? null,
     dummies,
     parent: run.parent_run_id && parentDummies ? { id: run.parent_run_id, dummies: parentDummies } : null,
   };
@@ -304,51 +307,135 @@ export async function deleteCustomDummy(userId: string, id: string): Promise<boo
   return rows.length > 0;
 }
 
-// ---------- Setup draft ----------
-
-export async function getDraft(userId: string): Promise<Draft | null> {
-  const [r] = await db.sql<{ task: string; docs: Draft["docs"]; dummies: string[]; updated_at: Date | string }>`
-    SELECT task, docs, dummies, updated_at FROM setup_drafts WHERE user_id = ${userId}`;
-  return r ? { task: r.task, docs: r.docs, dummies: r.dummies, updatedAt: new Date(r.updated_at).toISOString() } : null;
-}
-
-export async function saveDraft(userId: string, d: DraftInput): Promise<string> {
-  const [r] = await db.sql<{ updated_at: Date | string }>`
-    INSERT INTO setup_drafts (user_id, task, docs, dummies)
-    VALUES (${userId}, ${d.task}, ${JSON.stringify(d.docs)}::jsonb, ${JSON.stringify(d.dummies)}::jsonb)
-    ON CONFLICT (user_id) DO UPDATE SET task = EXCLUDED.task, docs = EXCLUDED.docs,
-      dummies = EXCLUDED.dummies, updated_at = NOW()
-    RETURNING updated_at`;
-  return new Date(r!.updated_at).toISOString();
-}
-
-export async function clearDraft(userId: string) {
-  await db.sql`DELETE FROM setup_drafts WHERE user_id = ${userId}`;
-}
-
 /**
  * Adds runs this browser made before signing in to the account. Only runs with
  * no owner that were started with the same browser token, so a leaked run link
  * can't be claimed by someone else.
  */
-export async function claimRuns(userId: string, runIds: string[], claimHash: string): Promise<number> {
-  if (runIds.length === 0) return 0;
-  const rows = await db.sql<{ id: string }>`
+/** Adds this browser's anonymous runs to the account. Returns their ids and docs, oldest first. */
+export async function claimRuns(
+  userId: string,
+  runIds: string[],
+  claimHash: string,
+): Promise<{ id: string; docs: Doc[] }[]> {
+  if (runIds.length === 0) return [];
+  const rows = await db.sql<{ id: string; docs: Doc[]; created_at: Date | string }>`
     UPDATE runs SET user_id = ${userId}
     WHERE id = ANY(${runIds}) AND user_id IS NULL AND claim_hash = ${claimHash}
+    RETURNING id, docs, created_at`;
+  return rows
+    .sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime())
+    .map((r) => ({ id: r.id, docs: r.docs }));
+}
+
+// ---------- Saved contexts ----------
+
+/**
+ * Saves the docs of a signed-in user's run as a context and returns its id:
+ * identical docs reuse their context, docs that came from a saved context update
+ * it, and anything else becomes a new one (null once the user has MAX_CONTEXTS).
+ */
+export async function saveContextForRun(
+  userId: string,
+  docs: Doc[],
+  opts: { contextId?: string | null; name: string; fingerprint: string; newId: string; max: number },
+): Promise<string | null> {
+  const [same] = await db.sql<{ id: string }>`
+    UPDATE contexts SET last_used_at = NOW()
+    WHERE user_id = ${userId} AND fingerprint = ${opts.fingerprint} RETURNING id`;
+  if (same) return same.id;
+
+  if (opts.contextId) {
+    const [updated] = await db.sql<{ id: string }>`
+      UPDATE contexts SET docs = ${JSON.stringify(docs)}::jsonb, fingerprint = ${opts.fingerprint}, last_used_at = NOW()
+      WHERE id = ${opts.contextId} AND user_id = ${userId} RETURNING id`;
+    if (updated) return updated.id;
+  }
+
+  const [count] = await db.sql<{ n: string }>`SELECT COUNT(*) AS n FROM contexts WHERE user_id = ${userId}`;
+  if (Number(count?.n ?? 0) >= opts.max) return null;
+  const [row] = await db.sql<{ id: string }>`
+    INSERT INTO contexts (id, user_id, name, docs, fingerprint)
+    VALUES (${opts.newId}, ${userId}, ${opts.name}, ${JSON.stringify(docs)}::jsonb, ${opts.fingerprint})
+    ON CONFLICT (user_id, fingerprint) DO UPDATE SET last_used_at = NOW()
     RETURNING id`;
-  return rows.length;
+  return row?.id ?? null;
 }
 
-// ---------- Site settings ----------
-
-export async function getExampleRunId(): Promise<string | null> {
-  const [row] = await db.sql<{ value: { runId?: string } }>`SELECT value FROM site_settings WHERE key = 'example_run'`;
-  return row?.value.runId ?? null;
+export async function setRunContext(runId: string, contextId: string) {
+  await db.sql`UPDATE runs SET context_id = ${contextId} WHERE id = ${runId}`;
 }
 
-export async function setExampleRunId(runId: string) {
-  await db.sql`
-    INSERT INTO site_settings (key, value) VALUES ('example_run', ${JSON.stringify({ runId })}::jsonb)
-    ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()`;
+type ContextRow = {
+  id: string;
+  name: string;
+  doc_count: number;
+  chars: string | number;
+  doc_names: string[];
+  runs: string | number;
+  created_at: Date | string;
+  last_used_at: Date | string;
+};
+
+const toSummary = (r: ContextRow): ContextSummary => ({
+  id: r.id,
+  name: r.name,
+  docCount: Number(r.doc_count),
+  chars: Number(r.chars),
+  docNames: r.doc_names ?? [],
+  runs: Number(r.runs),
+  createdAt: new Date(r.created_at).toISOString(),
+  lastUsedAt: new Date(r.last_used_at).toISOString(),
+});
+
+export async function listContexts(userId: string): Promise<ContextSummary[]> {
+  const rows = await db.sql<ContextRow>`
+    SELECT c.id, c.name, jsonb_array_length(c.docs) AS doc_count,
+      (SELECT COALESCE(SUM(length(d->>'content')), 0) FROM jsonb_array_elements(c.docs) d) AS chars,
+      (SELECT COALESCE(array_agg(d->>'name'), '{}') FROM jsonb_array_elements(c.docs) d) AS doc_names,
+      (SELECT COUNT(*) FROM runs r WHERE r.context_id = c.id) AS runs,
+      c.created_at, c.last_used_at
+    FROM contexts c WHERE c.user_id = ${userId}
+    ORDER BY c.last_used_at DESC`;
+  return rows.map(toSummary);
+}
+
+/** One of the user's contexts with its docs; null if it isn't theirs. */
+export async function getContext(userId: string, id: string): Promise<SavedContext | null> {
+  const [r] = await db.sql<ContextRow & { docs: Doc[] }>`
+    SELECT c.id, c.name, c.docs, jsonb_array_length(c.docs) AS doc_count,
+      (SELECT COALESCE(SUM(length(d->>'content')), 0) FROM jsonb_array_elements(c.docs) d) AS chars,
+      (SELECT COALESCE(array_agg(d->>'name'), '{}') FROM jsonb_array_elements(c.docs) d) AS doc_names,
+      (SELECT COUNT(*) FROM runs r WHERE r.context_id = c.id) AS runs,
+      c.created_at, c.last_used_at
+    FROM contexts c WHERE c.id = ${id} AND c.user_id = ${userId}`;
+  return r ? { ...toSummary(r), docs: r.docs } : null;
+}
+
+export async function renameContext(userId: string, id: string, name: string): Promise<boolean> {
+  const rows = await db.sql<{ id: string }>`
+    UPDATE contexts SET name = ${name} WHERE id = ${id} AND user_id = ${userId} RETURNING id`;
+  return rows.length > 0;
+}
+
+export async function deleteContext(userId: string, id: string): Promise<boolean> {
+  const rows = await db.sql<{ id: string }>`DELETE FROM contexts WHERE id = ${id} AND user_id = ${userId} RETURNING id`;
+  return rows.length > 0;
+}
+
+// ---------- Home page example ----------
+
+/**
+ * The run the home page shows as "a finished crash test": the owner's latest
+ * fully finished run of a sample project, preferring a rerun with answers.
+ */
+export async function findExampleRunId(sampleTasks: string[]): Promise<string | null> {
+  const [row] = await db.sql<{ id: string }>`
+    SELECT r.id FROM runs r JOIN users u ON u.id = r.user_id
+    WHERE u.role = 'owner' AND r.task = ANY(${sampleTasks})
+      AND EXISTS (SELECT 1 FROM dummy_runs d WHERE d.run_id = r.id)
+      AND NOT EXISTS (SELECT 1 FROM dummy_runs d WHERE d.run_id = r.id AND d.status <> 'done')
+    ORDER BY (r.parent_run_id IS NOT NULL) DESC, r.created_at DESC
+    LIMIT 1`;
+  return row?.id ?? null;
 }

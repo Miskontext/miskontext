@@ -1,5 +1,6 @@
 import type { Config, Context } from "@netlify/functions";
-import { CreateRunSchema } from "../../shared/schema.ts";
+import { CreateRunSchema, MAX_CONTEXTS } from "../../shared/schema.ts";
+import { contextName, docsFingerprint } from "../lib/contexts.ts";
 import { getUser, isJsonRequest } from "../lib/auth.ts";
 import { LIMITS, cacheKey, claimHash, resolveDummy, visitorHash, type DummyConfig } from "../lib/config.ts";
 import { MODELS, OWNER_ONLY_THINKING } from "../../shared/dummies.ts";
@@ -10,6 +11,7 @@ import {
   publicCostToday,
   runExists,
   runsToday,
+  saveContextForRun,
   saveSettings,
 } from "../lib/db.ts";
 import { startWorker } from "../lib/worker.ts";
@@ -33,7 +35,7 @@ async function handle(req: Request, context: Context): Promise<Response> {
   if (!isJsonRequest(req)) return json({ error: "Send JSON." }, 415);
   const parsed = CreateRunSchema.safeParse(await req.json().catch(() => undefined));
   if (!parsed.success) return json({ error: "Invalid input", issues: parsed.error.issues }, 400);
-  const { task, docs, dummies, parentRunId, browserToken } = parsed.data;
+  const { task, docs, dummies, parentRunId, browserToken, contextId, contextName: nameHint } = parsed.data;
 
   const user = await getUser(req);
   const isOwner = user?.role === "owner";
@@ -79,6 +81,16 @@ async function handle(req: Request, context: Context): Promise<Response> {
   }
 
   const id = crypto.randomUUID().replace(/-/g, "").slice(0, 12);
+  // Signed in: keep these docs as a saved context (skipped once the account has the maximum).
+  const savedContextId = user
+    ? await saveContextForRun(user.id, docs, {
+        contextId,
+        name: contextName(docs, nameHint),
+        fingerprint: docsFingerprint(docs),
+        newId: crypto.randomUUID().replace(/-/g, "").slice(0, 12),
+        max: MAX_CONTEXTS,
+      })
+    : null;
   const { queued } = await createRun({
     id,
     task,
@@ -88,6 +100,7 @@ async function handle(req: Request, context: Context): Promise<Response> {
     userId: user?.id ?? null,
     visitorHash: visitor,
     claimHash: user ? null : claimHash(browserToken),
+    contextId: savedContextId,
   });
   if (user) await saveSettings(user.id, { dummies: [...new Set(dummies)], lastTask: task });
 

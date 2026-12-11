@@ -1,13 +1,18 @@
 import type { Doc } from "../shared/schema.ts";
 
-// Carries a task + docs + dummy picks from a run ("Edit and run again")
-// into the setup wizard, which reads it once when the home page opens.
+// Carries a task, docs and dummy picks from another page ("Edit and run again"
+// on a run, "Test again" on a saved context) into the setup wizard, which reads
+// it once when the home page opens.
 
 export interface SetupDraft {
   task: string;
   docs: Doc[];
+  /** Empty means the user's usual picks. */
   dummies: string[];
-  /** Shown above the form, e.g. "Loaded from your run of Dec 11". */
+  /** The saved context the docs belong to, if any. */
+  contextId?: string | null;
+  contextName?: string | null;
+  /** Shown at the top of the wizard, e.g. "Loaded from run #…". */
   note?: string;
 }
 

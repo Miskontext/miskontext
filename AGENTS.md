@@ -4,7 +4,7 @@ Instructions for any coding agent working in this repository.
 
 ## What this is
 
-**Miskontext** crash-tests a project's context. You give it docs (README, setup guide, wiki pages) and a real first task. AI "dummies" try the task using only those docs. Each step either finds what it needs (✅, with an exact quote) or crashes (💥, with the question a newcomer would have to ask). The result shows how hard, or impossible, the job is for someone being onboarded.
+**Miskontext** crash-tests a project's context. You give it docs (README, setup guide, wiki pages) and a real first task. AI "dummies" try the task using only those docs. Each step either finds what it needs (✅, with an exact quote) or crashes (💥, with the question a newcomer would have to ask). The result shows how hard, or impossible, the job is for someone being onboarded, or for an AI agent working from the same docs: is it the docs or the model? Users can also test their own model (any OpenAI-compatible address), called from their browser.
 
 It's an entry for **Netlify Unwrapped, Track 2 (work tools)**. The plan and schedule are in [docs/PLAN.md](docs/PLAN.md).
 
@@ -13,7 +13,7 @@ It's an entry for **Netlify Unwrapped, Track 2 (work tools)**. The plan and sche
 - **Deadline: Dec 14, 2026, 11:59pm PT.** Judges review the last production deploy before then. **No production deploys after the deadline** until winners are announced (Dec 18), or the entry can be disqualified.
 - Must be hosted on **Netlify**, public, and free to use through Dec 31, 2026.
 - **Netlify Database must power core features** (runs, live progress, reports, reruns). Don't move storage elsewhere.
-- **AI stays cheap.** Three levels, all on Nemotron Super with light thinking via Nebius (`NEBIUS_API_KEY`), so only the persona differs. A weaker model makes a worse trainee (it assumes instead of noticing gaps) and a stronger one makes a pickier senior, so don't split levels across models. A full run is about 2¢. Claude Haiku via Netlify AI Gateway is wired up (owner-only custom dummies, capped at `GATEWAY_CREDIT_CAP` credits, falls back to Nano) but AI Gateway isn't available on the free Netlify plan. Don't make an expensive model the default.
+- **AI stays cheap.** Two modes on the wizard's last step. People: three levels, all on Nemotron Super with light thinking via Nebius (`NEBIUS_API_KEY`), so only the persona differs. A weaker model makes a worse trainee (it assumes instead of noticing gaps) and a stronger one makes a pickier senior, so don't split levels across models. A full run is about 2¢. AI agents (`agent:<model>` ids): the strict agent persona on Nano, Super and Ultra, all light thinking, so only the model differs; about 3¢ for all three. "Got through" means zero crashes. Claude Haiku via Netlify AI Gateway is wired up (owner-only custom dummies, capped at `GATEWAY_CREDIT_CAP` credits, falls back to Nano) but AI Gateway isn't available on the free Netlify plan. Don't make an expensive model the default.
 - **Netlify credits are scarce** (free plan, 300/month, resets the 10th; 0 credits pauses every site on the account). A production deploy costs 15. Batch changes into few production deploys.
 - **Accounts are optional.** Judges must reach a full run with zero setup. Signed-in users get run history (runs made in the same browser before signing in are added on sign-in), saved contexts, higher limits and up to 3 custom dummies. The owner (`OWNER_EMAIL`) has no limits and can use owner-only models (Ultra, deep thinking) in custom dummies.
 - **Saved contexts** (`contexts` table) are a signed-in user's doc sets, saved only when a run starts: identical docs reuse one, docs opened from a context and edited update it, anything else makes a new one (max `MAX_CONTEXTS`, 20; past that the run still starts and nothing is saved). Claimed runs become contexts too. Private to their owner: every query filters by `user_id`.
@@ -44,7 +44,8 @@ Real AI needs `NEBIUS_API_KEY` in `.env` locally and in the site's environment v
 src/                     React UI (Vite)
   App.tsx                shell, routing (?run=<id>, ?runs, ?contexts, ?dummies; old ?account goes to ?runs), top bar
   HomeScreen.tsx         hero, one-click samples, recent runs, and the button that opens the setup wizard
-  SetupWizard.tsx        3 steps: docs (saved-context picker; upload, write, import from a link), task, who tests it.
+  SetupWizard.tsx        3 steps: docs (saved-context picker; upload, write, import from a link), task, who tests it
+                         (People or AI agents).
                          Opens empty, asks before discarding, saves nothing itself
   suggest.ts             free task suggestions read from the docs' headings (no AI)
   MyStuff.tsx            recent runs strip
@@ -54,12 +55,17 @@ src/                     React UI (Vite)
   MyRunsScreen.tsx       run history and usage
   MyContextsScreen.tsx   saved contexts: rename, view docs, test again, delete
   MyDummiesScreen.tsx    custom dummies
-  CustomDummyEditor.tsx  name, description, level, AI agent mode, model, thinking, cost estimate
-  RunScreen.tsx          polling, before/after, combined report, answer-and-rerun
+  CustomDummyEditor.tsx  name, description, level, AI agent mode, model, thinking, cost estimate; or your own model
+                         (address, model, context window; key only in this browser; Test connection)
+  ownModel.ts            calls a user's own OpenAI-compatible model from the browser: test connection, structured
+                         output with fallback and one repair try, context-window check, sends the report back
+  RunScreen.tsx          polling, cheapest model that got through, docs-or-model line, own-model lanes, sample
+                         answer key, before/after, combined report, answer-and-rerun
   Lane.tsx               one dummy's animated walk through the steps
   report.ts              pure helpers: merge questions, unused docs, team-answers doc
   files.ts               reads uploaded .md/.txt files and .zip archives into docs
-  samples/index.ts       Lantern (code) and Northwind (support) samples with team answers
+  samples/index.ts       Lantern (code, people) and Northwind (support, AI agents) samples with team answers and
+                         planted problems (the answer key)
 shared/                  code used by both UI and functions
   dummies.ts             levels, legacy dummies, model catalog and prices, custom dummy schema
   schema.ts              zod schemas: input, model output, API views
@@ -67,6 +73,8 @@ shared/                  code used by both UI and functions
 netlify/
   functions/runs.mts       POST /api/runs: validate, store, start the worker
   functions/run.mts        GET /api/runs/:id: run + per-dummy status (UI polls it)
+  functions/external.mts   GET|POST /api/runs/:id/external/:dummy: own-model lanes (status 'external'): the run
+                           owner's browser gets the prompt and posts the report, which gets the usual checks
   functions/run-worker.mts background function: runs dummies, saves reports
   functions/retry.mts      POST /api/runs/:id/retry: requeue failed or stuck dummies
   functions/auth.mts       POST /api/auth/signup|login|logout (rate-limited)

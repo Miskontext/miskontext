@@ -61,10 +61,13 @@ export function HomeScreen({
   return (
     <div className="setup">
       <section className="hero">
-        <h1>Could someone new actually do the job with your docs?</h1>
+        <h1>
+          Is it your docs or your model? <span className="hero-sub">Find out before your agent guesses.</span>
+        </h1>
         <p className="lede">
-          Give Miskontext your docs and a real first task. A trainee, a junior and a senior dummy try it using only what
-          you wrote. Every place they get stuck is a question a new teammate would have to ask.
+          Give Miskontext your docs and a real task. AI models (yours too) or dummy new hires try it using only what you
+          wrote. Every place they get stuck is something your docs don't say: an AI agent would guess there, and a new
+          teammate would have to ask.
         </p>
         <div className="hero-actions">
           <button

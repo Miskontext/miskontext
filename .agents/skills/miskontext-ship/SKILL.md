@@ -44,7 +44,7 @@ Form: https://www.netlify.com/unwrapped/submit (signed in to Netlify). It asks f
 - One line on how the app uses the primitives
 
 Draft lines:
-- *One-liner:* "Miskontext crash-tests your project's docs: AI dummies try a real first task using only your context and crash exactly where a new teammate would get stuck."
+- *One-liner:* "Is it your docs or your model? Miskontext crash-tests your context: AI agents (including your own model) and dummy new hires try a real task using only your docs, and crash exactly where an agent would guess and a new teammate would have to ask."
 - *Primitive use:* "Netlify Database is the backbone: each run and each dummy's progress is a row that a background function updates, so lanes fill in live, reports are shareable links, and reruns link to their original for the before/after."
 
 **Submit by Sunday Dec 14 afternoon (Mexico City), not at the deadline.**
@@ -64,5 +64,6 @@ The site is kept private with Netlify team login until submission. Judging requi
 ## Hard-won notes (Dec 11)
 
 - Draft deploys have no database, so they can't test anything. Test locally (`npm run dev`, real AI or `dev:mock`), then deploy to production in as few deploys as possible (15 credits each, 300/month on the free plan).
-- The home page example is picked in the app: sign in as the owner, open a good run, click "⭐ Use as home page example". No deploy needed.
+- The home page example is picked automatically: the owner's newest finished run of a sample (a rerun with answers first). To refresh it after a deploy, sign in on the live site as the owner, click the Northwind sample (AI agents), then "Fill in the sample team's answers" and rerun. No deploy needed.
+- The built site sends a strict Content-Security-Policy (`npm run build:deploy` writes `dist/_headers`). After deploying, open the live site with the browser console open and check there are no CSP errors. If the local dev server is running during a deploy, restart it: it applies `dist/_headers` too and hot reload breaks.
 - Owner password: `npm run owner:password`, then `netlify env:set OWNER_PASSWORD_HASH <hash>` (hashes use `:`, so no quoting trouble). Env changes need a deploy to reach functions.

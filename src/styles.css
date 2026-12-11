@@ -509,3 +509,4 @@ select {
 .planted-table td { white-space: nowrap; font-weight: 600; }
 .planted-table td.is-caught { color: var(--ok); }
 .planted-table td.is-missed { color: var(--muted); }
+.hero-sub { display: block; margin-top: 0.15em; font-size: 0.55em; line-height: 1.2; color: var(--muted); font-weight: 700; }

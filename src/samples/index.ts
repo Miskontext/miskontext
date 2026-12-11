@@ -174,7 +174,8 @@ If you're stuck, ask in the usual channel.`,
   ],
 };
 
-export const SAMPLES: Sample[] = [LANTERN, NORTHWIND];
+// Northwind first: teams putting an AI agent on their docs are the main audience.
+export const SAMPLES: Sample[] = [NORTHWIND, LANTERN];
 
 /** The sample a run came from, if its task and doc names match one. */
 export function sampleFor(task: string, docs: Doc[]): Sample | undefined {

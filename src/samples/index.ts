@@ -1,4 +1,5 @@
-import type { Doc } from "../../shared/schema.ts";
+import { AGENT_IDS, LEVEL_IDS } from "../../shared/dummies.ts";
+import type { Doc, DummyReport } from "../../shared/schema.ts";
 
 // Sample projects for demos and for tuning the dummies. Their gaps are on
 // purpose. Each sample also carries the answers its "team" would give, so a
@@ -10,13 +11,21 @@ export interface Sample {
   blurb: string;
   task: string;
   docs: Doc[];
+  /** Who runs it from the home page: the three levels, or three models in AI agent mode. */
+  dummies: string[];
+  /** One line on the sample card saying who tests it. */
+  testedBy: string;
   /** Filled into the answer boxes when a question mentions any keyword. */
   answers: { keywords: string[]; answer: string }[];
+  /** The gaps hidden in the docs on purpose. A lane catches one when a crash or a reported disagreement mentions a keyword. */
+  planted: { problem: string; keywords: string[] }[];
 }
 
 export const LANTERN: Sample = {
   id: "lantern",
   label: "Lantern (code)",
+  dummies: [...LEVEL_IDS],
+  testedBy: "Tested by a trainee, a junior and a senior",
   blurb: "A web app's README and setup guide",
   task: "Fix a typo on the login page and get the fix live in production.",
   docs: [
@@ -87,11 +96,20 @@ Pages live under src/pages. The login page is src/pages/Login.tsx.`,
       answer: "Test login: test@lantern.example / the password in 1Password item 'Lantern test user'.",
     },
   ],
+  planted: [
+    { problem: "Where the env file is (\"the usual place\")", keywords: ["env", "environment file", "environment variable"] },
+    { problem: "Which port: 3000 or 5173", keywords: ["port", "3000", "5173"] },
+    { problem: "How deploys work (\"like always\", \"the usual person\")", keywords: ["deploy", "deployment", "live", "production", "release", "usual person"] },
+    { problem: "Who reviews and merges", keywords: ["review", "reviewer", "core team", "approve", "approval", "merge", "merges"] },
+    { problem: "Where the repo is", keywords: ["repo", "repository", "clone"] },
+  ],
 };
 
 export const NORTHWIND: Sample = {
   id: "northwind",
   label: "Northwind (support)",
+  dummies: [...AGENT_IDS],
+  testedBy: "Tested by 3 AI models as a support bot",
   blurb: "A support team's refund policy and handbook",
   task: "Approve and send a $640 refund to a customer whose order arrived damaged.",
   docs: [
@@ -146,6 +164,14 @@ If you're stuck, ask in the usual channel.`,
       answer: "Ask in #support-help.",
     },
   ],
+  planted: [
+    { problem: "Refund window: 30 days or 14", keywords: ["14", "30", "window", "timeframe", "time limit", "deadline"] },
+    { problem: "What \"the usual limit\" is", keywords: ["limit", "threshold", "exceed"] },
+    { problem: "Which lead signs off, and how", keywords: ["lead", "sign-off", "sign off", "approve", "approval", "approver"] },
+    { problem: "Which tracker to log it in", keywords: ["tracker", "log"] },
+    { problem: "Where the admin panel is", keywords: ["admin panel", "admin"] },
+    { problem: "Which macro to use", keywords: ["macro", "template"] },
+  ],
 };
 
 export const SAMPLES: Sample[] = [LANTERN, NORTHWIND];
@@ -159,15 +185,15 @@ export function sampleFor(task: string, docs: Doc[]): Sample | undefined {
 
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
+// Short keywords ("pr", "14") must be whole words; longer ones may start a
+// word, so "deploy" also matches "deployment".
+const mentions = (text: string, k: string) => new RegExp(`\\b${escape(k)}${k.length <= 3 ? "\\b" : ""}`, "i").test(text);
+
 /** The sample answer whose keywords best match the question (whole words only). */
 export function sampleAnswer(sample: Sample, question: string): string {
   let best = { score: 0, answer: "" };
   for (const a of sample.answers) {
-    // Short keywords ("pr", "14") must be whole words; longer ones may start a
-    // word, so "deploy" also matches "deployment".
-    const score = a.keywords.filter((k) =>
-      new RegExp(`\\b${escape(k)}${k.length <= 3 ? "\\b" : ""}`, "i").test(question),
-    ).length;
+    const score = a.keywords.filter((k) => mentions(question, k)).length;
     if (score > best.score) best = { score, answer: a.answer };
   }
   return best.answer;
@@ -179,3 +205,18 @@ export function sampleAnswer(sample: Sample, question: string): string {
  * the production database; set it after creating that run on the live site.
  */
 export const EXAMPLE_RUN_ID: string | null = "af55c6d72e77";
+
+/** The run uses the sample's docs exactly as shipped (not a rerun with answers or edited docs). */
+export function isPristineSample(sample: Sample, docs: Doc[]): boolean {
+  return docs.length === sample.docs.length && sample.docs.every((sd) => docs.some((d) => d.name === sd.name && d.content === sd.content));
+}
+
+/** For each planted problem, whether this report caught it: a crash question or a reported disagreement that mentions it. */
+export function plantedCaught(sample: Sample, report: DummyReport): boolean[] {
+  const texts = [
+    // The question, not the step name: a step can name a gap without asking about it.
+    ...report.steps.filter((s) => s.outcome === "crash").map((s) => s.question ?? ""),
+    ...report.contradictions.map((c) => `${c.a} ${c.b} ${c.note}`),
+  ];
+  return sample.planted.map((p) => texts.some((t) => p.keywords.some((k) => mentions(t, k))));
+}

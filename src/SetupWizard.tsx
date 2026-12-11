@@ -1,9 +1,23 @@
 import { useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent } from "react";
-import { CUSTOM_PREFIX, LEVELS, LEVEL_AI, LEVEL_IDS, MODELS, type DummyId } from "../shared/dummies.ts";
+import {
+  AGENT_IDS,
+  AGENT_MODELS,
+  AGENT_SIZE,
+  CUSTOM_PREFIX,
+  LEVELS,
+  LEVEL_AI,
+  LEVEL_IDS,
+  agentId,
+  estimateCostUsd,
+  formatCents,
+  modelName,
+  type DummyId,
+} from "../shared/dummies.ts";
 import { MAX_CONTEXTS, type ContextSummary, type Doc, type MeView } from "../shared/schema.ts";
 import { createRun, fetchContext, fetchContexts, importLink } from "./api.ts";
 import { MAX_DOC_CHARS, MAX_DOCS, readDocFiles } from "./files.ts";
 import { suggestTasks } from "./suggest.ts";
+import { approxTokens, PROMPT_OVERHEAD_TOKENS } from "./ownModel.ts";
 
 // The three-step setup: 1. the docs, 2. the task, 3. who tests it. It opens
 // empty. Nothing is saved until the test starts; then, for signed-in users, the
@@ -39,30 +53,61 @@ const hasContent = (s: Setup) => s.task.trim().length > 0 || s.docs.length > 0;
 
 type SetSetup = (u: (s: Setup) => Setup) => void;
 
+/** People: same AI, different experience. AI agents: same strict rules, different models. */
+export type Mode = "people" | "agents";
+
+const MODES: { id: Mode; label: string; blurb: string }[] = [
+  { id: "people", label: "People", blurb: "Same AI, different experience. What would a new hire have to ask?" },
+  { id: "agents", label: "AI agents", blurb: "Same strict rules, different models. Which model can do this without guessing?" },
+];
+
 interface Choice {
   id: DummyId;
+  mode: Mode;
   emoji: string;
   label: string;
   blurb: string;
   model: string;
+  /** Own models: the docs may not fit the context window. */
+  warning?: string;
 }
 
-function choicesFor(me: MeView | null): Choice[] {
-  const levels = LEVEL_IDS.map((id) => ({
+function choicesFor(me: MeView | null, docChars: number): Choice[] {
+  const levels: Choice[] = LEVEL_IDS.map((id) => ({
     id,
+    mode: "people",
     emoji: LEVELS[id].emoji,
     label: LEVELS[id].label,
     blurb: LEVELS[id].blurb,
-    model: `${MODELS[LEVEL_AI[id].model].label.replace(/ \(.*\)$/, "")}, ${LEVEL_AI[id].thinking} thinking`,
+    model: `${modelName(LEVEL_AI[id].model)}, ${LEVEL_AI[id].thinking} thinking`,
   }));
-  const custom = (me?.customDummies ?? []).map((d) => ({
+  const agents: Choice[] = AGENT_MODELS.map((m) => ({
+    id: agentId(m),
+    mode: "agents",
+    emoji: "🤖",
+    label: modelName(m),
+    blurb: AGENT_SIZE[m] ?? "",
+    model: `${formatCents(estimateCostUsd(m, "light", docChars))} a run`,
+  }));
+  // Custom dummies in AI agent mode go with the agents; the rest with the people.
+  const custom: Choice[] = (me?.customDummies ?? []).map((d) => ({
     id: `${CUSTOM_PREFIX}${d.id}`,
+    mode: d.strict || d.endpoint ? "agents" : "people",
     emoji: d.emoji,
     label: d.name,
     blurb: d.description || "Your custom dummy.",
-    model: `${MODELS[d.model].label.replace(/ \(.*\)$/, "")}, ${d.thinking} thinking`,
+    model: d.endpoint ? `Your model: ${d.endpoint.model}` : `${modelName(d.model)}, ${d.thinking} thinking`,
+    warning:
+      d.endpoint?.contextWindow && approxTokens(docChars) + PROMPT_OVERHEAD_TOKENS > d.endpoint.contextWindow
+        ? `Your docs need about ${k(approxTokens(docChars) + PROMPT_OVERHEAD_TOKENS)} tokens; this model's context window is ${k(d.endpoint.contextWindow)}.`
+        : undefined,
   }));
-  return [...levels, ...custom];
+  return [...levels, ...agents, ...custom];
+}
+
+/** The mode a set of picked dummies belongs to (agents if any of them is one). */
+function modeOf(dummies: string[], choices: Choice[]): Mode {
+  return dummies.some((id) => choices.find((c) => c.id === id)?.mode === "agents") ? "agents" : "people";
 }
 
 const k = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(n >= 10_000 ? 0 : 1)}k` : `${n}`);
@@ -95,17 +140,28 @@ export function SetupWizard({
   const [contexts, setContexts] = useState<ContextSummary[] | null>(null);
   const setSetup: SetSetup = (u) => setSetupState(u);
 
-  const defaultDummies = () => {
-    const saved = me?.settings.dummies ?? [];
-    return saved.length > 0 ? saved : [...LEVEL_IDS];
+  const [mode, setModeState] = useState<Mode>("people");
+
+  /** The user's last picks for a mode, or that mode's standard set. */
+  const defaultDummies = (m: Mode) => {
+    const all = choicesFor(me, 0);
+    const saved = (me?.settings.dummies ?? []).filter((id) => all.find((c) => c.id === id)?.mode === m);
+    return saved.length > 0 ? saved : m === "agents" ? [...AGENT_IDS] : [...LEVEL_IDS];
+  };
+  const setMode = (m: Mode) => {
+    if (m === mode) return;
+    setModeState(m);
+    setSetupState((s) => ({ ...s, dummies: defaultDummies(m) }));
   };
 
   useEffect(() => {
     const d = ref.current;
     if (!d) return;
     if (open && !d.open) {
-      const start = initial ?? emptySetup(defaultDummies());
-      setSetupState({ ...start, dummies: start.dummies.length ? start.dummies : defaultDummies() });
+      const startMode = initial?.dummies.length ? modeOf(initial.dummies, choicesFor(me, 0)) : "people";
+      const start = initial ?? emptySetup(defaultDummies(startMode));
+      setModeState(startMode);
+      setSetupState({ ...start, dummies: start.dummies.length ? start.dummies : defaultDummies(startMode) });
       setStep(initial?.docs.length ? 1 : 0);
       setTried(false);
       setError(null);
@@ -137,11 +193,11 @@ export function SetupWizard({
     onClose();
   };
 
-  const choices = choicesFor(me);
-  const available = new Set(choices.map((c) => c.id));
-  const picked = setup.dummies.filter((id) => available.has(id));
   const filled = setup.docs.filter((d) => d.content.trim());
   const chars = filled.reduce((n, d) => n + d.content.length, 0);
+  const choices = choicesFor(me, chars).filter((c) => c.mode === mode);
+  const available = new Set(choices.map((c) => c.id));
+  const picked = setup.dummies.filter((id) => available.has(id));
   const maxChars = me?.limits.maxDocChars ?? Infinity;
   const outOfRuns = me?.limits.runsLeftToday === 0 || me?.limits.budgetOpen === false;
 
@@ -153,7 +209,9 @@ export function SetupWizard({
         : null,
     setup.task.trim().length < 5 ? "Describe the task in a few words (at least 5 characters)." : null,
     picked.length === 0
-      ? "Pick at least one dummy."
+      ? mode === "agents"
+        ? "Pick at least one model."
+        : "Pick at least one dummy."
       : outOfRuns
         ? me?.limits.budgetOpen === false
           ? "Today's free AI budget is used up. Try again tomorrow."
@@ -246,12 +304,14 @@ export function SetupWizard({
         {step === 1 && <TaskStep setup={setup} setSetup={setSetup} docs={filled} onEnter={next} />}
         {step === 2 && (
           <DummiesStep
+            mode={mode}
+            setMode={setMode}
             choices={choices}
             picked={picked}
             setSetup={setSetup}
             me={me}
             onSignIn={onSignIn}
-            summary={`${picked.length} ${picked.length === 1 ? "dummy" : "dummies"} · ${filled.length} ${filled.length === 1 ? "doc" : "docs"} · ${k(chars)} characters`}
+            summary={`${picked.length} ${mode === "agents" ? (picked.length === 1 ? "model" : "models") : picked.length === 1 ? "dummy" : "dummies"} · ${filled.length} ${filled.length === 1 ? "doc" : "docs"} · ${k(chars)} characters`}
           />
         )}
         {tried && problem[step] && (
@@ -657,6 +717,8 @@ function DocsStep({
 }
 
 function DummiesStep({
+  mode,
+  setMode,
   choices,
   picked,
   setSetup,
@@ -664,6 +726,8 @@ function DummiesStep({
   onSignIn,
   summary,
 }: {
+  mode: Mode;
+  setMode: (m: Mode) => void;
   choices: Choice[];
   picked: DummyId[];
   setSetup: SetSetup;
@@ -679,8 +743,23 @@ function DummiesStep({
 
   return (
     <div className="wizard-step">
+      <div className="mode-switch" role="radiogroup" aria-label="Who tests it">
+        {MODES.map((m) => (
+          <button
+            key={m.id}
+            type="button"
+            role="radio"
+            aria-checked={mode === m.id}
+            className={`mode-option ${mode === m.id ? "is-on" : ""}`}
+            onClick={() => setMode(m.id)}
+          >
+            <strong>{m.label}</strong>
+            <span>{m.blurb}</span>
+          </button>
+        ))}
+      </div>
       <fieldset className="dummy-cards">
-        <legend className="field-label">Pick the dummies that try the task</legend>
+        <legend className="field-label">{mode === "agents" ? "Pick the models to compare" : "Pick the dummies that try the task"}</legend>
         {choices.map((c) => {
           const on = picked.includes(c.id);
           return (
@@ -693,6 +772,7 @@ function DummiesStep({
                 <strong>{c.label}</strong>
                 <span className="muted small">{c.blurb}</span>
                 <span className="dummy-model">{c.model}</span>
+                {c.warning && <span className="dummy-warning">{c.warning}</span>}
               </span>
             </label>
           );

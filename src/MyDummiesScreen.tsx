@@ -55,8 +55,9 @@ export function MyDummiesScreen({ me, onChanged }: { me: MeView; onChanged: () =
               <div>
                 <strong>{d.name}</strong>
                 <p className="muted small">
-                  {LEVELS[d.baseLevel].label} · {MODELS[d.model].label} · {d.thinking} thinking
-                  {d.strict ? " · AI agent mode" : ""}
+                  {d.endpoint
+                    ? `Your own model · ${d.endpoint.model} · AI agent mode`
+                    : `${LEVELS[d.baseLevel].label} · ${MODELS[d.model].label} · ${d.thinking} thinking${d.strict ? " · AI agent mode" : ""}`}
                 </p>
               </div>
               <button className="ghost small" onClick={() => setEditing(d)}>

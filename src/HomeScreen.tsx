@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react";
-import { LEVEL_IDS } from "../shared/dummies.ts";
 import type { MeView } from "../shared/schema.ts";
 import { createRun, fetchExampleRunId } from "./api.ts";
 import { takeSetupDraft } from "./handoff.ts";
@@ -52,7 +51,7 @@ export function HomeScreen({
     setBusy(s.id);
     setError(null);
     try {
-      onStarted(await createRun({ task: s.task, docs: s.docs, dummies: [...LEVEL_IDS] }));
+      onStarted(await createRun({ task: s.task, docs: s.docs, dummies: s.dummies }));
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't start the crash test.");
       setBusy(null);
@@ -107,6 +106,7 @@ export function HomeScreen({
               <span className="sample-name">{s.label}</span>
               <span className="sample-blurb">{s.blurb}</span>
               <span className="sample-task">“{s.task}”</span>
+              <span className="sample-tested">{s.testedBy}</span>
               <span className="sample-cta">{busy === s.id ? "Starting…" : "Run this sample"}</span>
             </button>
           ))}

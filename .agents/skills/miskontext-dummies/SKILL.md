@@ -37,7 +37,12 @@ On Lantern, a junior crashes on "the standard env file from the usual place", "d
 
 On the freelance zip (`examples/freelance-handoff`, answer key next to it), a senior asks about credentials, the staging password, the "usual inbox", the live branch name, the terracotta hex and where the invoice goes, and lists the launch date, payment terms and revision contradictions. It should **not** ask about video formats, testing tools or how sign-off "works".
 
-Expect: trainee crashes ≥ junior crashes ≥ senior crashes on most docs, with the senior's questions the most team-specific.
+Expect: trainee crashes ≥ junior crashes ≥ senior crashes on most docs, with the senior's questions the most team-specific. All levels run on the same model (Super) on purpose: on Nano the trainee assumed instead of noticing gaps (fewest crashes), and on Ultra the senior out-noticed the junior. Checked on prompt v10: Lantern 7/4/3, Northwind 7/6/5.
+
+Consistency on prompt v11 (fresh runs, planted problems caught from the samples' answer key, `plantedCaught` in `src/samples/index.ts`):
+- Lantern, people (4 runs): crashes trainee 5–7, junior 4–5, senior 4–5. Planted caught: trainee 3–5 of 5, junior and senior 4 of 5 every time (both usually miss "who reviews").
+- Northwind, AI agents (4 runs): planted caught: Super 5–6 of 6, Ultra 5–6 (sometimes accepts "the admin panel"), Nano 0–2 (fabricates quotes, which become generic crashes, and misses the 30 vs 14 day disagreement). Super matches Ultra at a third of the price.
+- Only crash questions count as catching a problem, not step names, so a step that merely mentions "the lead" doesn't score.
 
 ## Tuning rules
 

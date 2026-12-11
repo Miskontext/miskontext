@@ -1,5 +1,5 @@
 [build]
-  command = "npm run build"
+  command = "npm run build:deploy"
   publish = "dist"
 
 [build.environment]
@@ -7,3 +7,4 @@
 
 [functions]
   directory = "netlify/functions"
+

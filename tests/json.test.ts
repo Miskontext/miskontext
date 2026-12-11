@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { extractJson } from "../netlify/lib/json.ts";
+import { extractJson } from "../shared/json.ts";
 
 describe("extractJson", () => {
   it("parses a plain JSON reply", () => {

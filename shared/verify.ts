@@ -43,9 +43,13 @@ export function verifyStep(step: Step, docs: Doc[]): Step {
 /** One quote can back at most this many steps; more means it's padding, not proof. */
 export const MAX_STEPS_PER_QUOTE = 2;
 
+/** Small models sometimes write the outcome ("found", "crash") where the step's action belongs. */
+const NOT_AN_ACTION = /^\s*(found|crash(ed)?|ok|done|stuck|missing|n\/?a|none|step)?\s*\d*[.:]?\s*$/i;
+
 export function verifyReport(report: DummyReport, docs: Doc[]): DummyReport {
   const uses = new Map<string, number>();
-  const steps = report.steps.map((s) => {
+  const steps = report.steps.map((raw, i) => {
+    const s = NOT_AN_ACTION.test(raw.action) ? { ...raw, action: `Step ${i + 1}` } : raw;
     const step = verifyStep(s, docs);
     if (step.outcome !== "found" || !step.quote) return step;
     const key = normalize(step.quote);
@@ -64,9 +68,27 @@ export function verifyReport(report: DummyReport, docs: Doc[]): DummyReport {
   const contradictions = report.contradictions.filter(
     (c) => quoteExists(c.a, docs) && quoteExists(c.b, docs),
   );
-  const crashes = steps.filter((s) => s.outcome === "crash").length;
+  // A step can't be "found" on one side of a disagreement the dummy itself
+  // reported: picking a side is a guess, and the guess is exactly what we test for.
+  const sides = contradictions.map((c) => ({ c, a: normalize(c.a), b: normalize(c.b) }));
+  const overlaps = (x: string, y: string) => x.length >= 8 && y.length >= 8 && (x.includes(y) || y.includes(x));
+  const checked = steps.map((step) => {
+    if (step.outcome !== "found" || !step.quote) return step;
+    const q = normalize(step.quote);
+    const hit = sides.find((s) => overlaps(q, s.a) || overlaps(q, s.b));
+    if (!hit) return step;
+    return {
+      action: step.action,
+      outcome: "crash" as const,
+      quote: null,
+      doc: null,
+      question: `The docs disagree here ("${hit.c.a}" vs "${hit.c.b}"). Which one is right?`,
+      fix: "Keep one version of this rule and delete or correct the other.",
+    };
+  });
+  const crashes = checked.filter((s) => s.outcome === "crash").length;
   // Never let the verdict claim more than the verified steps support.
   const verdict =
     crashes === 0 ? report.verdict : report.verdict === "doable" ? "doable_with_help" : report.verdict;
-  return { ...report, steps, contradictions, verdict };
+  return { ...report, steps: checked, contradictions, verdict };
 }

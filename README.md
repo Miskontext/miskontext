@@ -10,9 +10,9 @@ You find out whether the job is **doable**, **doable with help**, or **impossibl
 
 | | Dummy | How it reads your docs | Runs on |
 |---|---|---|---|
-| 🌱 | Trainee | New to the trade: every term and step must be spelled out | NVIDIA Nemotron Nano, light thinking |
+| 🌱 | Trainee | New to the trade: every term and step must be spelled out | NVIDIA Nemotron Super, light thinking |
 | 🧑‍💻 | Junior | Knows the trade's tools, nothing about your team | NVIDIA Nemotron Super, light thinking |
-| 🎓 | Senior | Fills in the craft; stops only on facts only your team knows | NVIDIA Nemotron Ultra, deep thinking |
+| 🎓 | Senior | Fills in the craft; stops only on facts only your team knows | NVIDIA Nemotron Super, light thinking |
 
 Setting up a test is a three-step wizard: your docs (upload files or a zip, paste text, or import from a link: a GitHub repo or any public page), the task (with suggestions read from your docs), and who tests it. Signed in, the docs you test are kept as **contexts** you can test again with a new task, and you get your run history, "Edit and run again" on any run, and up to three **custom dummies**: describe who they are, pick a level, the model and how hard it thinks, and turn on **AI agent mode** (follows the docs literally, can't ask anyone).
 

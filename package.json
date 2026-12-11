@@ -14,7 +14,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "check": "npm run typecheck && npm test && npm run build",
-    "owner:password": "node scripts/owner-password.mjs"
+    "owner:password": "node scripts/owner-password.mjs",
+    "build:deploy": "vite build && node scripts/security-headers.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.20.0",

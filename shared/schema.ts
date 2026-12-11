@@ -35,7 +35,7 @@ export type CreateRunInput = z.infer<typeof CreateRunSchema>;
 // structured outputs. Business rules are enforced in shared/verify.ts.
 
 export const StepSchema = z.object({
-  action: z.string().describe("What the dummy tries to do in this step."),
+  action: z.string().describe("What the dummy tries to do in this step, as a short instruction. Never just 'found' or 'crash'."),
   outcome: z.enum(["found", "crash"]),
   quote: z
     .string()
@@ -69,7 +69,8 @@ export type DummyReport = z.infer<typeof DummyReportSchema>;
 
 // ---------- Stored / API views ----------
 
-export type DummyStatus = "queued" | "running" | "done" | "error";
+/** "external": waiting for the run owner's browser to run it on their own model. */
+export type DummyStatus = "queued" | "running" | "external" | "done" | "error";
 
 export interface DummyRunView {
   dummy: DummyId;
@@ -79,6 +80,8 @@ export interface DummyRunView {
   model: string | null;
   report: DummyReport | null;
   error: string | null;
+  /** Runs on the run owner's own model, from their browser. */
+  external: boolean;
 }
 
 export interface RunView {
@@ -88,6 +91,8 @@ export interface RunView {
   createdAt: string;
   /** The saved context these docs belong to (only its owner can open it). */
   contextId: string | null;
+  /** The viewer started this run (signed in as its owner). */
+  mine: boolean;
   dummies: DummyRunView[];
   /** The run this one reruns, with its per-dummy results for before/after. */
   parent: { id: string; dummies: DummyRunView[] } | null;
@@ -172,4 +177,13 @@ export const RenameContextSchema = z.object({ name: z.string().trim().min(1).max
 export const ClaimRunsSchema = z.object({
   runIds: z.array(z.string().regex(/^[a-f0-9]{12}$/)).max(20),
   browserToken: z.string().regex(/^[A-Za-z0-9_-]{16,64}$/),
+});
+
+/** What the browser sends back after running a lane on the user's own model. */
+export const ExternalResultSchema = z.object({
+  report: z.unknown().optional(),
+  error: z.string().max(300).optional(),
+  model: z.string().max(200).optional(),
+  inputTokens: z.number().int().min(0).max(10_000_000).optional(),
+  outputTokens: z.number().int().min(0).max(10_000_000).optional(),
 });

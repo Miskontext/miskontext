@@ -64,3 +64,59 @@ describe("quote reuse", () => {
     expect(r.verdict).toBe("doable_with_help");
   });
 });
+
+describe("step names", () => {
+  it("replaces an outcome word written as the step's action", () => {
+    const docs = [{ name: "a.md", content: "Ask the customer for a photo." }];
+    const report = verifyReport(
+      {
+        steps: [
+          { action: "found", outcome: "found", quote: "Ask the customer for a photo.", doc: "a.md", question: null, fix: null },
+          { action: "Crash", outcome: "crash", quote: null, doc: null, question: "Which limit?", fix: null },
+          { action: "Check the refund window", outcome: "crash", quote: null, doc: null, question: "14 or 30 days?", fix: null },
+        ],
+        contradictions: [],
+        verdict: "doable_with_help",
+        summary: "",
+      },
+      docs,
+    );
+    expect(report.steps.map((s) => s.action)).toEqual(["Step 1", "Step 2", "Check the refund window"]);
+  });
+});
+
+describe("contradictions", () => {
+  it("turns a step found on one side of a reported disagreement into a crash", () => {
+    const docs = [
+      { name: "policy.md", content: "Customers can get a full refund within 30 days of delivery if the item arrived damaged." },
+      { name: "handbook.md", content: "Damaged-item refunds are accepted within 14 days of delivery." },
+    ];
+    const report = verifyReport(
+      {
+        steps: [
+          {
+            action: "Check the refund window",
+            outcome: "found",
+            quote: "Customers can get a full refund within 30 days of delivery",
+            doc: "policy.md",
+            question: null,
+            fix: null,
+          },
+        ],
+        contradictions: [
+          {
+            a: "Customers can get a full refund within 30 days of delivery if the item arrived damaged.",
+            b: "Damaged-item refunds are accepted within 14 days of delivery.",
+            note: "30 vs 14 days",
+          },
+        ],
+        verdict: "doable",
+        summary: "",
+      },
+      docs,
+    );
+    expect(report.steps[0]!.outcome).toBe("crash");
+    expect(report.steps[0]!.question).toMatch(/Which one is right/);
+    expect(report.verdict).toBe("doable_with_help");
+  });
+});

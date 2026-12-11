@@ -476,3 +476,36 @@ select {
 .saved-context-name { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .saved-context-meta { font-size: 0.8rem; color: var(--muted); font-family: var(--mono); }
 .save-note .link.small { margin: 0; }
+
+/* ---------- Wizard: People / AI agents ---------- */
+.mode-switch { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.mode-option {
+  all: unset; cursor: pointer; box-sizing: border-box; display: grid; gap: 2px; padding: 10px 12px;
+  border: 1.5px solid var(--line); border-radius: 12px; background: var(--surface);
+}
+.mode-option strong { font-size: 1rem; }
+.mode-option span { font-size: 0.82rem; color: var(--muted); }
+.mode-option:hover, .mode-option:focus-visible { border-color: var(--ink); }
+.mode-option.is-on { border-color: var(--ink); box-shadow: 3px 3px 0 var(--hazard); }
+@media (max-width: 560px) { .mode-switch { grid-template-columns: minmax(0, 1fr); } }
+.model-verdict { border: 2px solid var(--ink); border-radius: 12px; padding: 12px 16px; background: var(--surface); line-height: 1.5; }
+.model-verdict.is-pass { box-shadow: 4px 4px 0 var(--ok, #1f9d55); }
+.model-verdict:not(.is-pass) { box-shadow: 4px 4px 0 var(--hazard); }
+.sample-tested { font-size: 0.8rem; color: var(--muted); font-family: var(--mono); }
+.model-compare { margin: 8px 0 0; padding-top: 8px; border-top: 1px dashed var(--line); }
+.own-key { display: grid; gap: 6px; padding: 8px 0; }
+.own-endpoint { display: grid; gap: 12px; padding: 12px; border: 1.5px dashed var(--line); border-radius: 12px; }
+.dummy-warning { font-size: 0.78rem; color: var(--crash, #c0392b); }
+
+/* ---------- Sample answer key ---------- */
+.planted { display: grid; gap: 6px; }
+.planted h2 { margin: 0; font-size: 1.15rem; }
+.planted-scroll { overflow-x: auto; }
+.planted-table { border-collapse: collapse; width: 100%; font-size: 0.9rem; background: var(--surface); border: 2px solid var(--ink); border-radius: 12px; }
+.planted-table th, .planted-table td { padding: 8px 10px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+.planted-table thead th { font-size: 0.85rem; white-space: nowrap; }
+.planted-score { display: block; font-family: var(--mono); font-weight: 400; color: var(--muted); }
+.planted-table tbody th { font-weight: 500; }
+.planted-table td { white-space: nowrap; font-weight: 600; }
+.planted-table td.is-caught { color: var(--ok); }
+.planted-table td.is-missed { color: var(--muted); }

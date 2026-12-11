@@ -30,11 +30,23 @@ const custom: SavedCustomDummy = {
 };
 
 describe("resolveDummy", () => {
+  it("resolves AI agent lanes for everyone, strict, on light thinking", () => {
+    const r = resolveDummy("agent:nemotron-ultra", { custom: [], isOwner: false });
+    expect(r.ok && [r.config.model, r.config.thinking, r.config.strict, r.config.legacy]).toEqual([
+      "nemotron-ultra",
+      "light",
+      true,
+      "agent",
+    ]);
+    expect(resolveDummy("agent:claude-haiku", { custom: [], isOwner: true }).ok).toBe(false);
+    expect(resolveDummy("agent:nope", { custom: [], isOwner: true }).ok).toBe(false);
+  });
+
   it("resolves levels with their models", () => {
     const r = resolveDummy("trainee", { custom: [], isOwner: false });
-    expect(r.ok && r.config.model).toBe("nemotron-nano");
+    expect(r.ok && r.config.model).toBe("nemotron-super");
     const senior = resolveDummy("senior", { custom: [], isOwner: false });
-    expect(senior.ok && senior.config.thinking).toBe("deep");
+    expect(senior.ok && [senior.config.model, senior.config.thinking]).toEqual(["nemotron-super", "light"]);
   });
 
   it("keeps owner-only models for the owner", () => {

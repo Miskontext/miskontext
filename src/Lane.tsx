@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { modelLabel } from "../shared/dummies.ts";
 import type { DummyRunView, Step } from "../shared/schema.ts";
 
@@ -32,7 +32,19 @@ function useReveal(steps: Step[] | undefined, animate: boolean) {
   return { shown, done: shown >= total, skip: () => setShown(total) };
 }
 
-export function Lane({ lane, animate }: { lane: DummyRunView; animate: boolean }) {
+export function Lane({
+  lane,
+  animate,
+  own,
+  speed,
+}: {
+  lane: DummyRunView;
+  animate: boolean;
+  /** Shown while the lane waits for the owner's own model. */
+  own?: ReactNode;
+  /** Tokens per second of the owner's own model, when this browser ran it. */
+  speed?: number | null;
+}) {
   const info = lane.meta;
   const steps = lane.report?.steps;
   const { shown, done, skip } = useReveal(steps, animate);
@@ -49,7 +61,12 @@ export function Lane({ lane, animate }: { lane: DummyRunView; animate: boolean }
         <div>
           <h3>{info.label}</h3>
           <p className="lane-blurb">{info.blurb}</p>
-          {lane.model && <p className="lane-model">{modelLabel(lane.model)}</p>}
+          {lane.model && modelLabel(lane.model) !== info.label && (
+            <p className="lane-model">
+              {modelLabel(lane.model)}
+              {speed ? ` · ${speed} tokens/s` : ""}
+            </p>
+          )}
         </div>
         {lane.report && (
           <span className={`crash-count ${crashes > 0 ? "has-crashes" : ""}`} aria-label={`${crashes} crashes`}>
@@ -69,6 +86,8 @@ export function Lane({ lane, animate }: { lane: DummyRunView; animate: boolean }
           </p>
         </div>
       )}
+
+      {lane.status === "external" && own}
 
       {lane.status === "error" && <p className="error">This dummy couldn't finish. {lane.error}</p>}
 

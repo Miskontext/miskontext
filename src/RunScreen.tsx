@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { MODELS, agentModel, estimateCostUsd, formatCents, modelName } from "../shared/dummies.ts";
 import type { RunView } from "../shared/schema.ts";
 import type { SetupDraft } from "./handoff.ts";
 import { createRun, fetchRun, retryRun } from "./api.ts";
@@ -15,7 +16,8 @@ import {
   totalCrashes,
   unusedDocs,
 } from "./report.ts";
-import { sampleAnswer, sampleFor } from "./samples/index.ts";
+import { isPristineSample, plantedCaught, sampleAnswer, sampleFor } from "./samples/index.ts";
+import { getKey, runOwnLane, savedSpeed, setKey, type LaneProgress } from "./ownModel.ts";
 
 export function RunScreen({
   id,
@@ -107,11 +109,20 @@ export function RunScreen({
 
       {settled && looksOffTopic(run.dummies) && <OffTopicBanner run={run} />}
 
+      {settled && <ModelVerdict run={run} />}
+      {settled && <PlantedChecklist run={run} />}
+
       {run.parent && settled && isSettled(run.parent.dummies) && <BeforeAfter run={run} />}
 
       <section className="lanes" aria-label="Dummies">
         {run.dummies.map((d) => (
-          <Lane key={d.dummy} lane={d} animate />
+          <Lane
+            key={d.dummy}
+            lane={d}
+            animate
+            speed={d.external ? savedSpeed(run.id, d.dummy) : null}
+            own={d.external ? <OwnModelPanel runId={run.id} dummy={d.dummy} mine={run.mine} /> : undefined}
+          />
         ))}
       </section>
 
@@ -169,6 +180,159 @@ function ShareButton() {
     >
       {copied ? "Link copied" : "Copy share link"}
     </button>
+  );
+}
+
+/** Sample runs: which of the gaps planted in the sample docs each dummy caught. */
+function PlantedChecklist({ run }: { run: RunView }) {
+  const sample = sampleFor(run.task, run.docs);
+  if (!sample || !isPristineSample(sample, run.docs)) return null;
+  const lanes = run.dummies.filter((d) => d.report).map((d) => ({ lane: d, caught: plantedCaught(sample, d.report!) }));
+  if (lanes.length === 0) return null;
+  const total = sample.planted.length;
+  return (
+    <section className="planted" aria-labelledby="planted-title">
+      <h2 id="planted-title">Answer key: {total} problems planted in these docs</h2>
+      <p className="muted small">
+        We hid these on purpose. A dummy catches one when it asks about it or reports the disagreement.
+      </p>
+      <div className="planted-scroll">
+        <table className="planted-table">
+          <thead>
+            <tr>
+              <th scope="col">Planted problem</th>
+              {lanes.map(({ lane, caught }) => (
+                <th scope="col" key={lane.dummy}>
+                  <span aria-hidden="true">{lane.meta.emoji}</span> {lane.meta.label}
+                  <span className="planted-score">
+                    {caught.filter(Boolean).length} of {total}
+                  </span>
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {sample.planted.map((p, i) => (
+              <tr key={p.problem}>
+                <th scope="row">{p.problem}</th>
+                {lanes.map(({ lane, caught }) => (
+                  <td key={lane.dummy} className={caught[i] ? "is-caught" : "is-missed"}>
+                    {caught[i] ? "✓ caught" : "✗ missed"}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
+/** A lane that runs on the run owner's own model, from this browser. */
+function OwnModelPanel({ runId, dummy, mine }: { runId: string; dummy: string; mine: boolean }) {
+  const [progress, setProgress] = useState<LaneProgress | null>(null);
+  const [key, setKeyInput] = useState("");
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    if (mine) void runOwnLane(runId, dummy, setProgress);
+  }, [mine, runId, dummy, attempt]);
+
+  if (!mine) {
+    return (
+      <div className="lane-waiting">
+        <p>Waiting for the owner's model. It runs from their browser, with their key.</p>
+      </div>
+    );
+  }
+  if (progress?.state === "needs-key") {
+    return (
+      <form
+        className="own-key"
+        onSubmit={(e) => {
+          e.preventDefault();
+          setKey(dummy, key);
+          setProgress(null);
+          setAttempt((n) => n + 1);
+        }}
+      >
+        <label className="field">
+          <span>API key for your model</span>
+          <input type="password" autoComplete="off" value={key} onChange={(e) => setKeyInput(e.target.value)} required />
+        </label>
+        <small className="muted">Kept only in this browser. Miskontext's server never sees it.</small>
+        <button className="primary small">Run it</button>
+      </form>
+    );
+  }
+  if (progress?.state === "failed") return <p className="error">{progress.message}</p>;
+  return (
+    <div className="lane-waiting">
+      <div className="hazard" aria-hidden="true" />
+      <p>
+        <span className="walker" aria-hidden="true">
+          🧪
+        </span>{" "}
+        {progress?.state === "sending" ? "Checking the report…" : "Running on your model. Keep this tab open."}
+      </p>
+      {!getKey(dummy) && progress === null && <small className="muted">No key needed for a model on this computer.</small>}
+    </div>
+  );
+}
+
+/** Is it the docs or the model? Compares the user's own model with the strongest hosted one. */
+function docsOrModel(
+  own: { name: string; through: boolean; gaps: number },
+  ref: { name: string; through: boolean; gaps: number },
+): string {
+  if (own.through && ref.through) return `Both ${own.name} and ${ref.name} got through. Your docs are enough for your model.`;
+  if (!own.through && ref.through)
+    return `${ref.name} got through but ${own.name} didn't. Your docs are enough; your model is the weak part. Try a bigger model, or spell out the steps it missed.`;
+  if (own.through && !ref.through)
+    return `${own.name} got through but ${ref.name} didn't. Check your model's "found" steps: it may be filling gaps on its own.`;
+  if (own.gaps < ref.gaps)
+    return `Neither got through, but ${own.name} flagged ${own.gaps} ${own.gaps === 1 ? "gap" : "gaps"} where ${ref.name} flagged ${ref.gaps}. A model that sees fewer gaps than a stronger one is usually guessing past them: check its "found" steps. Fix the docs first, then test your model again.`;
+  return `Neither ${own.name} nor ${ref.name} got through. Fix the docs first: answer the questions below and rerun.`;
+}
+
+/** AI agent mode: the cheapest model that finished the task with no crash. */
+function ModelVerdict({ run }: { run: RunView }) {
+  const lanes = run.dummies
+    .map((d) => ({ lane: d, model: agentModel(d.dummy) }))
+    .filter((x): x is { lane: (typeof run.dummies)[number]; model: NonNullable<typeof x.model> } => x.model !== null);
+  const gaps = (l: (typeof run.dummies)[number]) => l.report?.steps.filter((s) => s.outcome === "crash").length ?? 0;
+  const through = (l: (typeof run.dummies)[number]) => !!l.report && gaps(l) === 0;
+  const own = run.dummies.find((d) => d.external && d.status === "done");
+  const ref = [...lanes].filter((x) => x.lane.status === "done").sort((a, b) => MODELS[b.model].price.output - MODELS[a.model].price.output)[0];
+  const compare =
+    own && ref
+      ? docsOrModel(
+          { name: own.meta.label, through: through(own), gaps: gaps(own) },
+          { name: modelName(ref.model), through: through(ref.lane), gaps: gaps(ref.lane) },
+        )
+      : null;
+  if (lanes.length === 0) return null;
+  const chars = run.docs.reduce((n, d) => n + d.content.length, 0);
+  const passed = lanes
+    .filter((x) => x.lane.report && x.lane.report.steps.every((s) => s.outcome === "found"))
+    .sort((a, b) => MODELS[a.model].price.output - MODELS[b.model].price.output);
+  const best = passed[0];
+  return (
+    <section className={`model-verdict ${best ? "is-pass" : ""}`} role="note">
+      {best ? (
+        <>
+          <strong>Cheapest model that got through: {modelName(best.model)}</strong> (
+          {formatCents(estimateCostUsd(best.model, "light", chars))} a run). It finished every step using only your docs.
+        </>
+      ) : (
+        <>
+          <strong>No model got through yet.</strong> Every model hit something your docs don't say, so an AI agent would
+          have to guess there. Answer the questions below and rerun.
+        </>
+      )}
+      {compare && <p className="model-compare">{compare}</p>}
+    </section>
   );
 }
 

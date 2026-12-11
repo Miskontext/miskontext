@@ -33,6 +33,7 @@ const lane = (dummy: DummyRunView["dummy"], steps: Step[]): DummyRunView => ({
   status: "done",
   model: "m",
   error: null,
+  external: false,
   report: { steps, contradictions: [], verdict: "doable_with_help", summary: "" },
 });
 

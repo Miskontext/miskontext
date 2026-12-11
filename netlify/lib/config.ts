@@ -15,6 +15,9 @@ import {
   type ModelId,
   type SavedCustomDummy,
   type Thinking,
+  agentModel,
+  modelName,
+  type Endpoint,
 } from "../../shared/dummies.ts";
 import type { Doc } from "../../shared/schema.ts";
 import { PROMPT_VERSION } from "./dummies.ts";
@@ -33,6 +36,8 @@ export interface DummyConfig {
   thinking: Thinking;
   /** Used instead of `model` when the monthly AI Gateway cap is reached. */
   fallback: ModelId | null;
+  /** Runs on the owner's own model from their browser; `model` is then unused. */
+  external?: Endpoint | null;
 }
 
 export type Resolved = { ok: true; config: DummyConfig } | { ok: false; error: string };
@@ -46,6 +51,24 @@ export function resolveDummy(id: string, opts: { custom: SavedCustomDummy[]; isO
       config: { meta, level: id, legacy: null, description: null, strict: false, model: ai.model, thinking: ai.thinking, fallback: ai.fallback ?? null },
     };
   }
+  const agent = agentModel(id);
+  if (agent) {
+    // AI agent mode: the strict agent persona on a chosen model. Light thinking
+    // for every model, so the model is the only thing that changes.
+    return {
+      ok: true,
+      config: {
+        meta: { label: modelName(agent), emoji: "🤖", blurb: "AI agent: follows the docs literally and can't ask anyone." },
+        level: null,
+        legacy: "agent",
+        description: null,
+        strict: true,
+        model: agent,
+        thinking: "light",
+        fallback: null,
+      },
+    };
+  }
   if (isLegacy(id)) {
     return {
       ok: true,
@@ -55,7 +78,7 @@ export function resolveDummy(id: string, opts: { custom: SavedCustomDummy[]; isO
   if (isCustom(id)) {
     const saved = opts.custom.find((c) => `${CUSTOM_PREFIX}${c.id}` === id);
     if (!saved) return { ok: false, error: "That custom dummy doesn't exist or isn't yours." };
-    if (!opts.isOwner && (MODELS[saved.model].ownerOnly || OWNER_ONLY_THINKING.includes(saved.thinking))) {
+    if (!saved.endpoint && !opts.isOwner && (MODELS[saved.model].ownerOnly || OWNER_ONLY_THINKING.includes(saved.thinking))) {
       return { ok: false, error: `"${saved.name}" uses a model or thinking level that isn't available on your account yet.` };
     }
     return {
@@ -65,10 +88,12 @@ export function resolveDummy(id: string, opts: { custom: SavedCustomDummy[]; isO
         level: saved.baseLevel,
         legacy: null,
         description: saved.description || null,
-        strict: saved.strict,
+        // Own endpoints always run as AI agents: they stand in for a deployed bot.
+        strict: saved.strict || !!saved.endpoint,
         model: saved.model,
         thinking: saved.thinking,
         fallback: MODELS[saved.model].provider === "gateway" ? "nemotron-nano" : null,
+        external: saved.endpoint ?? null,
       },
     };
   }

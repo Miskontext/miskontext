@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { Thinking } from "../../../shared/dummies.ts";
 import { DummyReportSchema, type DummyReport } from "../../../shared/schema.ts";
 import { DummyError, type TokenTally } from "../errors.ts";
-import { extractJson } from "../json.ts";
+import { extractJson } from "../../../shared/json.ts";
 
 // Nemotron models on Nebius Token Factory (OpenAI-compatible API, paid per token).
 // Needs NEBIUS_API_KEY in the Functions environment.

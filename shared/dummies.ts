@@ -24,7 +24,7 @@ export const LEVELS: Record<LevelId, DummyMeta & { aiNote: string }> = {
     label: "Trainee",
     emoji: "🌱",
     blurb: "New to the field. Needs every step and term written down.",
-    aiNote: "Nemotron Nano, light thinking",
+    aiNote: "Nemotron Super, light thinking",
   },
   junior: {
     label: "Junior",
@@ -36,7 +36,7 @@ export const LEVELS: Record<LevelId, DummyMeta & { aiNote: string }> = {
     label: "Senior",
     emoji: "🎓",
     blurb: "Experienced. Gets stuck only on things specific to your team.",
-    aiNote: "Nemotron Ultra, deep thinking",
+    aiNote: "Nemotron Super, light thinking",
   },
 };
 
@@ -124,12 +124,64 @@ export function formatCents(usd: number): string {
 
 /** How each level runs. A level on AI Gateway would fall back to `fallback` past the monthly cap. */
 export const LEVEL_AI: Record<LevelId, { model: ModelId; thinking: Thinking; fallback?: ModelId }> = {
-  trainee: { model: "nemotron-nano", thinking: "light" },
+  // The trainee needs a capable model: playing someone who doesn't know a thing
+  // means first noticing that the docs don't say it. Small models just assume.
+  trainee: { model: "nemotron-super", thinking: "light" },
   junior: { model: "nemotron-super", thinking: "light" },
-  senior: { model: "nemotron-ultra", thinking: "deep" },
+  senior: { model: "nemotron-super", thinking: "light" },
 };
 
+// ---------- AI agent mode ----------
+// Every lane gets the same strict rules (follow the docs literally, can't ask
+// anyone); only the model changes. Answers "which model can do this job?".
+
+export const AGENT_PREFIX = "agent:";
+/** Hosted models offered in AI agent mode, cheapest first. */
+export const AGENT_MODELS: ModelId[] = ["nemotron-nano", "nemotron-super", "nemotron-ultra"];
+export const AGENT_SIZE: Partial<Record<ModelId, string>> = {
+  "nemotron-nano": "Small and fast",
+  "nemotron-super": "Medium",
+  "nemotron-ultra": "Large and slow",
+};
+export const agentId = (model: ModelId) => `${AGENT_PREFIX}${model}`;
+export const AGENT_IDS = AGENT_MODELS.map(agentId);
+export function agentModel(id: string): ModelId | null {
+  if (!id.startsWith(AGENT_PREFIX)) return null;
+  const model = id.slice(AGENT_PREFIX.length) as ModelId;
+  return AGENT_MODELS.includes(model) ? model : null;
+}
+/** A model's short name, e.g. "Nemotron Nano". */
+export const modelName = (model: ModelId) => MODELS[model].label.replace(/ \(.*\)$/, "");
+
 // ---------- Custom dummies ----------
+
+/**
+ * Where a custom dummy's own endpoint may live: https anywhere, or plain http on
+ * this computer (LM Studio, Ollama). The browser calls it, never our server.
+ */
+export function endpointUrlOk(url: string): boolean {
+  try {
+    const u = new URL(url);
+    if (u.username || u.password) return false;
+    if (u.protocol === "https:") return true;
+    return u.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(u.hostname);
+  } catch {
+    return false;
+  }
+}
+
+/** Your own OpenAI-compatible model. The API key is never part of this: it stays in the browser. */
+export const EndpointSchema = z.object({
+  url: z
+    .string()
+    .trim()
+    .max(300)
+    .transform((u) => u.replace(/\/+$/, ""))
+    .refine(endpointUrlOk, "Use an https:// address, or http://localhost for a model on this computer."),
+  model: z.string().trim().min(1).max(200),
+  contextWindow: z.number().int().min(512).max(10_000_000).nullable(),
+});
+export type Endpoint = z.infer<typeof EndpointSchema>;
 
 export const CustomDummySchema = z.object({
   name: z.string().trim().min(1).max(40),
@@ -139,6 +191,8 @@ export const CustomDummySchema = z.object({
   strict: z.boolean(),
   model: z.enum(MODEL_IDS),
   thinking: z.enum(THINKING),
+  /** Set: runs on the user's own model (from their browser) instead of a hosted one. */
+  endpoint: EndpointSchema.nullable().optional(),
 });
 export type CustomDummy = z.infer<typeof CustomDummySchema>;
 export interface SavedCustomDummy extends CustomDummy {
@@ -150,6 +204,7 @@ export const MAX_CUSTOM_DUMMIES = 3;
 export function modelLabel(providerModel: string | null): string | null {
   if (!providerModel) return null;
   if (providerModel === "mock") return "Fake AI (local)";
+  if (providerModel.startsWith("own:")) return `${providerModel.slice(4).split("/").pop()} (your model)`;
   const known = Object.values(MODELS).find((m) => m.model === providerModel || providerModel.startsWith(m.model));
   return known ? known.label.replace(/ \(.*\)$/, "") : (providerModel.split("/").pop() ?? providerModel);
 }

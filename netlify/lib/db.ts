@@ -22,6 +22,7 @@ interface RunRow {
   created_at: Date | string;
   parent_run_id: string | null;
   context_id?: string | null;
+  user_id?: string | null;
 }
 
 interface DummyRow {
@@ -36,6 +37,8 @@ interface DummyRow {
 
 // A dummy still pending after this long has lost its worker (crash or timeout).
 const STALE_MS = 5 * 60 * 1000;
+// How long an own-model lane waits for its owner's browser.
+const EXTERNAL_WAIT_MS = 30 * 60 * 1000;
 
 /** Levels first (trainee → senior), then old dummies, then custom ones. */
 function dummyOrder(id: string): number {
@@ -84,6 +87,14 @@ export async function createRun(input: {
       [input.id, input.task, JSON.stringify(input.docs), input.parentRunId, input.userId, input.visitorHash, input.claimHash, input.contextId ?? null],
     );
     for (const d of input.dummies) {
+      // Own-model lanes wait for the owner's browser, and are never served from the cache.
+      if (d.config.external) {
+        await client.query(
+          "INSERT INTO dummy_runs (run_id, dummy, status, config) VALUES ($1, $2, 'external', $3::jsonb)",
+          [input.id, d.id, JSON.stringify(d.config)],
+        );
+        continue;
+      }
       const cached = await client.query<{ model: string | null; report: DummyReport }>(
         "SELECT model, report FROM dummy_runs WHERE cache_key = $1 AND status = 'done' ORDER BY updated_at DESC LIMIT 1",
         [d.cacheKey],
@@ -119,21 +130,29 @@ async function getDummies(runId: string): Promise<DummyRunView[]> {
     FROM dummy_runs WHERE run_id = ${runId} ORDER BY created_at, dummy`;
   return rows.sort((a, b) => dummyOrder(a.dummy) - dummyOrder(b.dummy)).map((r) => {
     const pending = r.status === "queued" || r.status === "running";
-    const stale = pending && Date.now() - new Date(r.updated_at).getTime() > STALE_MS;
+    const age = Date.now() - new Date(r.updated_at).getTime();
+    const stale = pending && age > STALE_MS;
+    // An own-model lane whose owner closed the tab: stop waiting so the page settles.
+    const abandoned = r.status === "external" && age > EXTERNAL_WAIT_MS;
     return {
       dummy: r.dummy,
       meta: metaFor(r.dummy, r.config),
-      status: stale ? "error" : r.status,
+      status: stale || abandoned ? "error" : r.status,
       model: r.model,
       report: r.report,
-      error: stale ? "This dummy took too long and gave up." : r.error,
+      error: stale
+        ? "This dummy took too long and gave up."
+        : abandoned
+          ? "The owner's model didn't report back. They can retry it from this page."
+          : r.error,
+      external: !!r.config?.external,
     };
   });
 }
 
-export async function getRun(id: string): Promise<RunView | null> {
+export async function getRun(id: string, viewerId: string | null = null): Promise<RunView | null> {
   const [run] = await db.sql<RunRow>`
-    SELECT id, task, docs, created_at, parent_run_id, context_id FROM runs WHERE id = ${id}`;
+    SELECT id, task, docs, created_at, parent_run_id, context_id, user_id FROM runs WHERE id = ${id}`;
   if (!run) return null;
   const [dummies, parentDummies] = await Promise.all([
     getDummies(id),
@@ -145,6 +164,7 @@ export async function getRun(id: string): Promise<RunView | null> {
     docs: run.docs,
     createdAt: new Date(run.created_at).toISOString(),
     contextId: run.context_id ?? null,
+    mine: !!viewerId && run.user_id === viewerId,
     dummies,
     parent: run.parent_run_id && parentDummies ? { id: run.parent_run_id, dummies: parentDummies } : null,
   };
@@ -174,7 +194,9 @@ export async function claimQueuedDummies(
 // Puts failed (or stuck) dummies back in the queue for another worker call.
 export async function requeueFailed(runId: string): Promise<number> {
   const rows = await db.sql<{ dummy: string }>`
-    UPDATE dummy_runs SET status = 'queued', error = NULL, updated_at = NOW()
+    UPDATE dummy_runs
+    SET status = CASE WHEN jsonb_typeof(config -> 'external') = 'object' THEN 'external' ELSE 'queued' END,
+        error = NULL, updated_at = NOW()
     WHERE run_id = ${runId}
       AND (status = 'error'
         OR (status IN ('queued', 'running') AND updated_at < NOW() - INTERVAL '5 minutes'))
@@ -209,6 +231,40 @@ export async function saveDummyError(runId: string, dummy: string, message: stri
         output_tokens = COALESCE(output_tokens, 0) + ${usage?.outputTokens ?? 0},
         cost_usd = COALESCE(cost_usd, 0) + ${usage?.costUsd ?? 0}
     WHERE run_id = ${runId} AND dummy = ${dummy}`;
+}
+
+// ---------- Own-model lanes (run from the owner's browser) ----------
+
+export async function getExternalLane(runId: string, dummy: string) {
+  const [row] = await db.sql<{ status: DummyStatus; config: DummyConfig | null; task: string; docs: Doc[]; user_id: string | null }>`
+    SELECT d.status, d.config, r.task, r.docs, r.user_id
+    FROM dummy_runs d JOIN runs r ON r.id = d.run_id
+    WHERE d.run_id = ${runId} AND d.dummy = ${dummy}`;
+  return row ?? null;
+}
+
+/** Saves an own-model lane's result. Only a lane still waiting accepts one, so it can't be overwritten. */
+export async function finishExternal(
+  runId: string,
+  dummy: string,
+  result: { report: DummyReport } | { error: string },
+  usage: { model: string; inputTokens: number; outputTokens: number },
+): Promise<boolean> {
+  const rows =
+    "report" in result
+      ? await db.sql<{ dummy: string }>`
+          UPDATE dummy_runs
+          SET status = 'done', report = ${JSON.stringify(result.report)}::jsonb, error = NULL, model = ${usage.model},
+              provider = 'own', input_tokens = ${usage.inputTokens}, output_tokens = ${usage.outputTokens},
+              cost_usd = 0, updated_at = NOW()
+          WHERE run_id = ${runId} AND dummy = ${dummy} AND status = 'external'
+          RETURNING dummy`
+      : await db.sql<{ dummy: string }>`
+          UPDATE dummy_runs
+          SET status = 'error', error = ${result.error}, model = ${usage.model}, provider = 'own', updated_at = NOW()
+          WHERE run_id = ${runId} AND dummy = ${dummy} AND status = 'external'
+          RETURNING dummy`;
+  return rows.length > 0;
 }
 
 // ---------- Limits and spend ----------

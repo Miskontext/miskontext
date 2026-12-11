@@ -73,12 +73,16 @@ async function handle(req: Request, context: Context): Promise<Response> {
     // A rerun of someone else's link can reuse a custom dummy's stored setup,
     // as long as it only uses models this account may use.
     const stored = parentConfigs.get(id);
+    // Someone else's own model can't run without their key in their browser: leave that lane out.
+    if (!resolved.ok && stored?.external) continue;
     if (!resolved.ok && stored && (isOwner || (!MODELS[stored.model].ownerOnly && !OWNER_ONLY_THINKING.includes(stored.thinking)))) {
       resolved = { ok: true, config: stored };
     }
     if (!resolved.ok) return json({ error: resolved.error }, 400);
     setups.push({ id, config: resolved.config, cacheKey: cacheKey(task, docs, resolved.config) });
   }
+
+  if (setups.length === 0) return json({ error: "None of these dummies can run on your account." }, 400);
 
   const id = crypto.randomUUID().replace(/-/g, "").slice(0, 12);
   // Signed in: keep these docs as a saved context (skipped once the account has the maximum).

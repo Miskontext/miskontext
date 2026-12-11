@@ -7,13 +7,24 @@ const SHOWN = 3;
 
 const usd = (n: number) => `$${n.toFixed(n < 1 ? 3 : 2)}`;
 
-export function MyRunsScreen({ me, onOpenRun }: { me: MeView; onOpenRun: (id: string) => void }) {
+export function MyRunsScreen({
+  me,
+  onOpenRun,
+  onCompare,
+}: {
+  me: MeView;
+  onOpenRun: (id: string) => void;
+  onCompare: (runId: string) => void;
+}) {
   const [runs, setRuns] = useState<RunSummary[] | null>(null);
   const [open, setOpen] = useState<Set<string>>(new Set());
   useEffect(() => {
     fetchMyRuns().then(setRuns, () => setRuns([]));
   }, []);
   const isOwner = me.user?.role === "owner";
+  // How many runs share each task-and-docs set.
+  const sameCount = new Map<string, number>();
+  for (const r of runs ?? []) sameCount.set(r.compareKey, (sameCount.get(r.compareKey) ?? 0) + 1);
 
   return (
     <div className="account">
@@ -42,8 +53,8 @@ export function MyRunsScreen({ me, onOpenRun }: { me: MeView; onOpenRun: (id: st
                 </span>
               </h2>
               <ul className="run-list">
-                {(open.has(g.key) ? g.runs : g.runs.slice(0, SHOWN)).map((r) => (
-                  <li key={r.id}>
+                {firstOfSet(open.has(g.key) ? g.runs : g.runs.slice(0, SHOWN)).map(({ run: r, first }) => (
+                  <li key={r.id} className="run-li">
                     <button className="run-item" onClick={() => onOpenRun(r.id)}>
                       <span className="hist-task">{r.task}</span>
                       <span className="hist-meta">
@@ -60,6 +71,15 @@ export function MyRunsScreen({ me, onOpenRun }: { me: MeView; onOpenRun: (id: st
                         {r.docNames.length > 4 ? ", …" : ""}
                       </span>
                     </button>
+                    {first && (sameCount.get(r.compareKey) ?? 0) > 1 && (
+                      <button
+                        className="ghost small run-compare"
+                        title="Every run of this task on these same docs, side by side"
+                        onClick={() => onCompare(r.id)}
+                      >
+                        Compare all {sameCount.get(r.compareKey)}
+                      </button>
+                    )}
                   </li>
                 ))}
               </ul>
@@ -87,4 +107,14 @@ export function groupByContext(runs: RunSummary[]): { key: string; name: string;
   }
   const list = [...groups.values()];
   return [...list.filter((g) => g.key !== "none"), ...list.filter((g) => g.key === "none")];
+}
+
+/** Each run, marking the first (newest) one of its task-and-docs set, which carries the Compare button. */
+export function firstOfSet(runs: RunSummary[]): { run: RunSummary; first: boolean }[] {
+  const seen = new Set<string>();
+  return runs.map((run) => {
+    const first = !seen.has(run.compareKey);
+    seen.add(run.compareKey);
+    return { run, first };
+  });
 }

@@ -3,6 +3,7 @@ import type { MeView } from "../shared/schema.ts";
 import { claimLocalRuns, fetchMe, signOut } from "./api.ts";
 import { sendToSetup, type SetupDraft } from "./handoff.ts";
 import { AuthDialog } from "./AuthDialog.tsx";
+import { CompareScreen } from "./CompareScreen.tsx";
 import { HomeScreen } from "./HomeScreen.tsx";
 import { MyContextsScreen } from "./MyContextsScreen.tsx";
 import { MyDummiesScreen } from "./MyDummiesScreen.tsx";
@@ -10,18 +11,21 @@ import { MyRunsScreen } from "./MyRunsScreen.tsx";
 import { RunScreen } from "./RunScreen.tsx";
 import { SECTIONS, UserMenu, type Section } from "./UserMenu.tsx";
 
-type Route = { kind: "home" } | { kind: "run"; id: string } | { kind: Section };
+type Route = { kind: "home" } | { kind: "run"; id: string } | { kind: "compare"; id: string } | { kind: Section };
 
 function routeFromUrl(): Route {
   const q = new URLSearchParams(location.search);
   const run = q.get("run");
   if (run) return { kind: "run", id: run };
+  const compare = q.get("compare");
+  if (compare) return { kind: "compare", id: compare };
   for (const s of SECTIONS) if (q.has(s.id)) return { kind: s.id };
   if (q.has("account")) return { kind: "runs" };
   return { kind: "home" };
 }
 
-const urlFor = (r: Route) => (r.kind === "run" ? `?run=${r.id}` : r.kind === "home" ? location.pathname : `?${r.kind}`);
+const urlFor = (r: Route) =>
+  r.kind === "run" ? `?run=${r.id}` : r.kind === "compare" ? `?compare=${r.id}` : r.kind === "home" ? location.pathname : `?${r.kind}`;
 
 export function App() {
   const [route, setRoute] = useState<Route>(routeFromUrl);
@@ -45,6 +49,7 @@ export function App() {
     scrollTo({ top: 0 });
   };
   const openRun = (id: string | null) => go(id ? { kind: "run", id } : { kind: "home" });
+  const openCompare = (id: string) => go({ kind: "compare", id });
   const openSetupWith = (draft: SetupDraft) => {
     sendToSetup(draft);
     go({ kind: "home" });
@@ -58,9 +63,15 @@ export function App() {
 
   const section = route.kind === "runs" || route.kind === "contexts" || route.kind === "dummies" ? route.kind : null;
 
+  // The compare page belongs to My runs in the nav.
+  const navSection = route.kind === "compare" ? "runs" : section;
+
   const page = () => {
+    if (route.kind === "compare") {
+      return <CompareScreen key={route.id} runId={route.id} onOpenRun={openRun} onBack={() => go({ kind: "runs" })} />;
+    }
     if (route.kind === "run") {
-      return <RunScreen key={route.id} id={route.id} onOpenRun={openRun} onUseSetup={openSetupWith} />;
+      return <RunScreen key={route.id} id={route.id} onOpenRun={openRun} onUseSetup={openSetupWith} onCompare={openCompare} />;
     }
     if (section) {
       if (!me) return <p className="muted">Loading…</p>;
@@ -74,7 +85,7 @@ export function App() {
           </div>
         );
       }
-      if (section === "runs") return <MyRunsScreen me={me} onOpenRun={openRun} />;
+      if (section === "runs") return <MyRunsScreen me={me} onOpenRun={openRun} onCompare={openCompare} />;
       if (section === "contexts") return <MyContextsScreen onUseSetup={openSetupWith} onOpenRun={openRun} />;
       return <MyDummiesScreen me={me} onChanged={refreshMe} />;
     }
@@ -105,8 +116,8 @@ export function App() {
                 {SECTIONS.map((s) => (
                   <button
                     key={s.id}
-                    className={`nav-link ${section === s.id ? "is-on" : ""}`}
-                    aria-current={section === s.id ? "page" : undefined}
+                    className={`nav-link ${navSection === s.id ? "is-on" : ""}`}
+                    aria-current={navSection === s.id ? "page" : undefined}
                     onClick={() => go({ kind: s.id })}
                   >
                     {s.label}

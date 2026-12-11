@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { MODELS, agentModel, estimateCostUsd, formatCents, modelName } from "../shared/dummies.ts";
 import type { RunView } from "../shared/schema.ts";
 import type { SetupDraft } from "./handoff.ts";
-import { createRun, fetchRun, retryRun } from "./api.ts";
+import { createRun, fetchComparison, fetchRun, retryRun } from "./api.ts";
 import { Lane, VERDICT_LABEL } from "./Lane.tsx";
 import {
   coverage,
@@ -23,12 +23,24 @@ export function RunScreen({
   id,
   onOpenRun,
   onUseSetup,
+  onCompare,
 }: {
   id: string;
   onOpenRun: (id: string) => void;
   onUseSetup: (draft: SetupDraft) => void;
+  onCompare: (runId: string) => void;
 }) {
   const [run, setRun] = useState<RunView | null>(null);
+  // For the owner: how many of their runs share this task and these docs (asked once, when the run is done).
+  const [sameRuns, setSameRuns] = useState<number | null>(null);
+  const done = !!run && isSettled(run.dummies);
+  useEffect(() => {
+    if (!run?.mine || !done || sameRuns !== null) return;
+    fetchComparison(id).then(
+      (v) => setSameRuns(v.runs.length),
+      () => setSameRuns(0),
+    );
+  }, [id, run?.mine, done, sameRuns]);
   const [error, setError] = useState<string | null>(null);
   // Bumped after a retry to restart polling.
   const [pollKey, setPollKey] = useState(0);
@@ -78,6 +90,15 @@ export function RunScreen({
             {run.dummies.length === 1 ? "dummy" : "dummies"}
           </span>
           <ShareButton />
+          {sameRuns !== null && sameRuns > 1 && (
+            <button
+              className="ghost small"
+              title="Every run of this task on these same docs, side by side"
+              onClick={() => onCompare(id)}
+            >
+              Compare all {sameRuns} runs
+            </button>
+          )}
           <button
             className="ghost small"
             title="Open this run's task, docs and dummies in the setup wizard"

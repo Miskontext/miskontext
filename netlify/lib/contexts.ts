@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { normTask } from "../../shared/compare.ts";
 import type { Doc } from "../../shared/schema.ts";
 
 // Pure helpers for saved contexts (the database side is in db.ts).
@@ -21,6 +22,10 @@ export function docsFingerprint(docs: Doc[]): string {
   const canonical = docs.map((d) => [d.name.trim(), normalize(d.content)]).sort(byName);
   return createHash("sha256").update(JSON.stringify(canonical)).digest("hex");
 }
+
+/** Runs with the same docs (by fingerprint) and the same task (ignoring case and spacing) share this key. */
+export const compareKey = (fingerprint: string, task: string) =>
+  createHash("sha256").update(`${fingerprint}\n${normTask(task)}`).digest("hex").slice(0, 16);
 
 /** The fingerprint before whitespace was ignored, so contexts saved earlier still match. */
 export function legacyDocsFingerprint(docs: Doc[]): string {

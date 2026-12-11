@@ -1,5 +1,5 @@
 import type { CustomDummy, SavedCustomDummy } from "../shared/dummies.ts";
-import type { ContextSummary, CreateRunInput, Doc, MeView, RunSummary, RunView, SavedContext, Settings } from "../shared/schema.ts";
+import type { CompareView, ContextSummary, CreateRunInput, Doc, MeView, RunSummary, RunView, SavedContext, Settings } from "../shared/schema.ts";
 
 async function call<T>(path: string, init?: { method?: string; body?: unknown }): Promise<T> {
   const res = await fetch(path, {
@@ -107,6 +107,7 @@ export const signIn = (email: string, password: string) => call("/api/auth/login
 export const signOut = () => call("/api/auth/logout", { body: {} });
 
 export const fetchMyRuns = async () => (await call<{ runs: RunSummary[] }>("/api/me/runs")).runs;
+export const fetchComparison = (runId: string) => call<CompareView>(`/api/me/compare/${runId}`);
 export const saveSettings = (settings: Settings) => call("/api/me/settings", { method: "PUT", body: settings });
 export const changePassword = (current: string, next: string) => call("/api/me/password", { body: { current, next } });
 

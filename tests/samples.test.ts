@@ -31,5 +31,8 @@ describe("planted problems", () => {
     expect(isPristineSample(NORTHWIND, NORTHWIND.docs)).toBe(true);
     expect(isPristineSample(NORTHWIND, [...NORTHWIND.docs, { name: "team-answers.md", content: "x" }])).toBe(false);
     expect(isPristineSample(NORTHWIND, [{ ...NORTHWIND.docs[0]!, content: "edited" }, NORTHWIND.docs[1]!])).toBe(false);
+    // Extra blank lines don't count as an edit.
+    const spaced = NORTHWIND.docs.map((d) => ({ ...d, content: d.content.replace(/\n/g, "  \n\n") + "\n\n" }));
+    expect(isPristineSample(NORTHWIND, spaced)).toBe(true);
   });
 });

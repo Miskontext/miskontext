@@ -7,11 +7,14 @@ import type {
   DummyStatus,
   RunSummary,
   RunView,
+  CompareView,
   ContextSummary,
   SavedContext,
   Settings,
 } from "../../shared/schema.ts";
 import type { DummyConfig } from "./config.ts";
+import { normTask } from "../../shared/compare.ts";
+import { compareKey, docsFingerprint } from "./contexts.ts";
 
 export const db = getDatabase();
 
@@ -307,8 +310,9 @@ export async function userUsageSince(userId: string, since: Date): Promise<{ run
 // ---------- Accounts ----------
 
 export async function listUserRuns(userId: string, limit = 60): Promise<RunSummary[]> {
-  const runs = await db.sql<RunRow & { doc_names: string[] | null; context_name: string | null }>`
+  const runs = await db.sql<RunRow & { doc_names: string[] | null; context_name: string | null; docs_hash: string }>`
     SELECT r.id, r.task, r.created_at, r.parent_run_id, c.id AS context_id, c.name AS context_name,
+      md5(r.docs::text) AS docs_hash,
       (SELECT array_agg(d->>'name') FROM jsonb_array_elements(r.docs) d) AS doc_names
     FROM runs r LEFT JOIN contexts c ON c.id = r.context_id AND c.user_id = ${userId}
     WHERE r.user_id = ${userId} ORDER BY r.created_at DESC LIMIT ${limit}`;
@@ -316,6 +320,7 @@ export async function listUserRuns(userId: string, limit = 60): Promise<RunSumma
   const ids = runs.map((r) => r.id);
   const dummies = await db.sql<DummyRow & { run_id: string }>`
     SELECT run_id, dummy, status, report, config FROM dummy_runs WHERE run_id = ANY(${ids}) ORDER BY created_at, dummy`;
+  const fingerprints = await fingerprintsFor(userId, runs.map((r) => r.docs_hash));
   return runs.map((r) => ({
     id: r.id,
     task: r.task,
@@ -324,6 +329,7 @@ export async function listUserRuns(userId: string, limit = 60): Promise<RunSumma
     docNames: r.doc_names ?? [],
     contextId: r.context_id ?? null,
     contextName: r.context_name ?? null,
+    compareKey: compareKey(fingerprints.get(r.docs_hash) ?? r.docs_hash, r.task),
     dummies: dummies
       .filter((d) => d.run_id === r.id)
       .sort((a, b) => dummyOrder(a.dummy) - dummyOrder(b.dummy))
@@ -337,6 +343,71 @@ export async function listUserRuns(userId: string, limit = 60): Promise<RunSumma
         };
       }),
   }));
+}
+
+/**
+ * Docs fingerprints (whitespace ignored) for exact doc hashes, reading each distinct doc set
+ * only once, so listing runs doesn't send every run's docs over the wire.
+ */
+async function fingerprintsFor(userId: string, hashes: string[]): Promise<Map<string, string>> {
+  const unique = [...new Set(hashes)];
+  if (unique.length === 0) return new Map();
+  const rows = await db.sql<{ h: string; docs: Doc[] }>`
+    SELECT DISTINCT ON (md5(docs::text)) md5(docs::text) AS h, docs
+    FROM runs WHERE user_id = ${userId} AND md5(docs::text) = ANY(${unique})`;
+  return new Map(rows.map((r) => [r.h, docsFingerprint(r.docs)]));
+}
+
+/** The user's runs with the same docs (whitespace ignored) and task as one of theirs, newest first. */
+export async function findSameRuns(userId: string, runId: string, limit = 40): Promise<string[] | null> {
+  const [run] = await db.sql<{ task: string; docs: Doc[] }>`
+    SELECT task, docs FROM runs WHERE id = ${runId} AND user_id = ${userId}`;
+  if (!run) return null;
+  const fingerprint = docsFingerprint(run.docs);
+  const candidates = await db.sql<{ id: string; h: string }>`
+    SELECT id, md5(docs::text) AS h FROM runs
+    WHERE user_id = ${userId} AND lower(regexp_replace(btrim(task), '[[:space:]]+', ' ', 'g')) = ${normTask(run.task)}
+    ORDER BY created_at DESC LIMIT 200`;
+  const fingerprints = await fingerprintsFor(userId, candidates.map((c) => c.h));
+  return candidates.filter((c) => fingerprints.get(c.h) === fingerprint).slice(0, limit).map((c) => c.id);
+}
+
+export async function getComparison(userId: string, runId: string): Promise<CompareView | null> {
+  const ids = await findSameRuns(userId, runId);
+  if (!ids) return null;
+  const runs = await db.sql<{ id: string; task: string; created_at: Date | string }>`
+    SELECT id, task, created_at FROM runs WHERE id = ANY(${ids}) ORDER BY created_at DESC`;
+  const lanes = await db.sql<DummyRow & { run_id: string; provider: string | null }>`
+    SELECT run_id, dummy, status, model, report, config, provider, updated_at
+    FROM dummy_runs WHERE run_id = ANY(${ids}) ORDER BY created_at, dummy`;
+  const newest = runs[0]!;
+  const [{ docs }] = (await db.sql<{ docs: Doc[] }>`SELECT docs FROM runs WHERE id = ${newest.id}`) as [{ docs: Doc[] }];
+  return {
+    task: newest.task,
+    docs,
+    runs: runs.map((r) => ({
+      id: r.id,
+      createdAt: new Date(r.created_at).toISOString(),
+      lanes: lanes
+        .filter((l) => l.run_id === r.id)
+        .sort((a, b) => dummyOrder(a.dummy) - dummyOrder(b.dummy))
+        .map((l) => {
+          const crashSteps = l.report?.steps.filter((s) => s.outcome === "crash") ?? [];
+          return {
+            dummy: l.dummy,
+            meta: metaFor(l.dummy, l.config),
+            // Own-model lanes name the user's model, not the hosted default in their config.
+            model: l.config?.external ? `own:${l.config.external.model}` : (l.config?.model ?? l.model ?? null),
+            status: l.status,
+            reused: l.provider === "cache",
+            crashes: l.status === "done" && l.report ? crashSteps.length : null,
+            verdict: l.status === "done" ? (l.report?.verdict ?? null) : null,
+            questions: crashSteps.map((s) => s.question ?? "").filter((q) => q.trim()),
+            contradictions: (l.report?.contradictions ?? []).map((c) => `${c.a} ${c.b} ${c.note}`),
+          };
+        }),
+    })),
+  };
 }
 
 export async function getSettings(userId: string): Promise<Settings> {

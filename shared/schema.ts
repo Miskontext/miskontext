@@ -152,6 +152,38 @@ export interface RunSummary {
   contextId: string | null;
   contextName: string | null;
   dummies: { emoji: string; label: string; crashes: number | null; status: DummyStatus }[];
+  /** Runs in this list with the same docs (ignoring whitespace) and task share a key. */
+  compareKey: string;
+}
+
+// ---------- Comparing runs of the same task and docs ----------
+
+export interface CompareLane {
+  dummy: string;
+  meta: DummyMeta;
+  model: string | null;
+  status: DummyStatus;
+  /** The answer was reused from an earlier run with exactly the same input, so it can't differ. */
+  reused: boolean;
+  crashes: number | null;
+  verdict: DummyReport["verdict"] | null;
+  questions: string[];
+  /** Reported disagreements, as one text each (both quotes and the note). */
+  contradictions: string[];
+}
+
+export interface CompareRun {
+  id: string;
+  createdAt: string;
+  lanes: CompareLane[];
+}
+
+export interface CompareView {
+  task: string;
+  /** The newest run's docs (the others differ at most in whitespace). */
+  docs: Doc[];
+  /** Newest first. */
+  runs: CompareRun[];
 }
 
 // ---------- Saved contexts ----------

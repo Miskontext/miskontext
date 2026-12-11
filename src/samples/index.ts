@@ -208,9 +208,13 @@ export function sampleAnswer(sample: Sample, question: string): string {
 export const EXAMPLE_RUN_ID: string | null = "af55c6d72e77";
 
 /** The run uses the sample's docs exactly as shipped (not a rerun with answers or edited docs). */
+/** The sample's docs unchanged, apart from whitespace (blank lines and trailing spaces don't move the planted problems). */
 export function isPristineSample(sample: Sample, docs: Doc[]): boolean {
-  return docs.length === sample.docs.length && sample.docs.every((sd) => docs.some((d) => d.name === sd.name && d.content === sd.content));
+  const same = (a: string, b: string) => squash(a) === squash(b);
+  return docs.length === sample.docs.length && sample.docs.every((sd) => docs.some((d) => d.name === sd.name && same(d.content, sd.content)));
 }
+
+const squash = (text: string) => text.replace(/\r\n?/g, "\n").replace(/[ \t]+$/gm, "").replace(/\n{2,}/g, "\n").trim();
 
 /** For each planted problem, whether this report caught it: a crash question or a reported disagreement that mentions it. */
 export function plantedCaught(sample: Sample, report: DummyReport): boolean[] {

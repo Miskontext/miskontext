@@ -16,6 +16,7 @@ import {
   claimRuns,
   deleteCustomDummy,
   deleteContext,
+  getComparison,
   getContext,
   listContexts,
   renameContext,
@@ -44,6 +45,7 @@ const json = (body: unknown, status = 200) =>
 // DELETE /api/me/dummies/:id     delete one
 // GET  /api/me/contexts          saved contexts (doc sets), newest first
 // GET|PUT|DELETE /api/me/contexts/:id  one context's docs | rename | delete
+// GET  /api/me/compare/:runId   their runs with the same docs and task as this one
 // POST /api/me/claim             add runs this browser made before signing in (and save their contexts)
 export default async (req: Request, context: Context) => {
   const user = await getUser(req);
@@ -94,6 +96,12 @@ export default async (req: Request, context: Context) => {
   const body = req.method === "GET" || req.method === "DELETE" ? undefined : await req.json().catch(() => undefined);
 
   if (req.method === "GET" && section === "runs") return json({ runs: await listUserRuns(user.id) });
+
+  if (req.method === "GET" && section === "compare") {
+    if (!itemId || !/^[a-f0-9]{12}$/.test(itemId)) return json({ error: "Not found" }, 404);
+    const view = await getComparison(user.id, itemId);
+    return view ? json(view) : json({ error: "Not found" }, 404);
+  }
 
   if (section === "contexts") {
     if (req.method === "GET" && !itemId) return json({ contexts: await listContexts(user.id) });

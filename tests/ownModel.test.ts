@@ -1,19 +1,40 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { EndpointSchema, endpointUrlOk } from "../shared/dummies.ts";
 import { resolveDummy } from "../netlify/lib/config.ts";
+import { buildSystemPrompt } from "../netlify/lib/dummies.ts";
 import { askModel, testConnection } from "../src/ownModel.ts";
 
-const endpoint = { url: "https://example.test/v1", model: "tiny", contextWindow: null };
+const endpoint = {
+  url: "https://example.test/v1",
+  model: "tiny",
+  contextWindow: null,
+};
 const report = {
-  steps: [{ action: "Open the panel", outcome: "crash", quote: null, doc: null, question: "Which panel?", fix: "Link it." }],
+  steps: [
+    {
+      action: "Open the panel",
+      outcome: "crash",
+      quote: null,
+      doc: null,
+      question: "Which panel?",
+      fix: "Link it.",
+    },
+  ],
   contradictions: [],
   verdict: "doable_with_help",
   summary: "Stuck on the panel.",
 };
 const reply = (content: string, status = 200) =>
-  new Response(JSON.stringify({ model: "tiny-1", choices: [{ message: { content } }], usage: { prompt_tokens: 100, completion_tokens: 50 } }), {
-    status,
-  });
+  new Response(
+    JSON.stringify({
+      model: "tiny-1",
+      choices: [{ message: { content } }],
+      usage: { prompt_tokens: 100, completion_tokens: 50 },
+    }),
+    {
+      status,
+    },
+  );
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -31,20 +52,44 @@ describe("own endpoint settings", () => {
     expect(EndpointSchema.parse({ ...endpoint, url: "https://example.test/v1/" }).url).toBe("https://example.test/v1");
   });
 
-  it("runs own-model dummies as strict agents for anyone who owns them", () => {
-    const saved = {
-      id: "abcdef123456",
-      name: "Our bot",
-      emoji: "🤖",
-      description: "",
-      baseLevel: "senior" as const,
-      strict: false,
-      model: "nemotron-super" as const,
-      thinking: "light" as const,
-      endpoint,
-    };
-    const r = resolveDummy("custom:abcdef123456", { custom: [saved], isOwner: false });
+  const saved = {
+    id: "abcdef123456",
+    name: "Our bot",
+    emoji: "🤖",
+    description: "",
+    baseLevel: "senior" as const,
+    strict: false,
+    model: "nemotron-super" as const,
+    thinking: "light" as const,
+    endpoint,
+  };
+
+  it("runs own-model dummies as strict agents with the hosted agents' prompt", () => {
+    const r = resolveDummy("custom:abcdef123456", {
+      custom: [{ ...saved, description: "Our support bot" }],
+      isOwner: false,
+    });
     expect(r.ok && [r.config.strict, r.config.external?.model]).toEqual([true, "tiny"]);
+    // Exactly the hosted agents' prompt: no experience level, no extra description.
+    const hosted = resolveDummy("agent:nemotron-super", {
+      custom: [],
+      isOwner: false,
+    });
+    expect(r.ok && hosted.ok && buildSystemPrompt(r.config)).toBe(hosted.ok && buildSystemPrompt(hosted.config));
+  });
+
+  it("drops the experience level in AI agent mode but keeps the description", () => {
+    const strict = {
+      ...saved,
+      endpoint: null,
+      strict: true,
+      description: "A billing bot",
+    };
+    const r = resolveDummy("custom:abcdef123456", {
+      custom: [strict],
+      isOwner: false,
+    });
+    expect(r.ok && [r.config.level, r.config.legacy, r.config.description]).toEqual([null, "agent", "A billing bot"]);
   });
 });
 
@@ -52,7 +97,14 @@ describe("asking your own model", () => {
   it("retries without structured output when the server refuses it", async () => {
     const fetch = vi
       .fn()
-      .mockResolvedValueOnce(new Response(JSON.stringify({ error: { message: "response_format not supported" } }), { status: 400 }))
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            error: { message: "response_format not supported" },
+          }),
+          { status: 400 },
+        ),
+      )
       .mockResolvedValueOnce(reply("Sure! ```json\n" + JSON.stringify(report) + "\n```"));
     vi.stubGlobal("fetch", fetch);
     const r = await askModel(endpoint, "k", "sys", "user");
@@ -63,9 +115,18 @@ describe("asking your own model", () => {
   });
 
   it("repairs once, then says the model is likely too small", async () => {
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(reply("I think it's fine")).mockResolvedValueOnce(reply(JSON.stringify(report))));
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValueOnce(reply("I think it's fine"))
+        .mockResolvedValueOnce(reply(JSON.stringify(report))),
+    );
     expect((await askModel(endpoint, "", "s", "u")).report).toBeDefined();
-    vi.stubGlobal("fetch", vi.fn().mockImplementation(async () => reply("no idea")));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockImplementation(async () => reply("no idea")),
+    );
     const bad = await askModel(endpoint, "", "s", "u");
     expect(bad.report).toBeUndefined();
     expect(bad.error).toMatch(/too small/);
@@ -82,7 +143,13 @@ describe("asking your own model", () => {
   it("reads context windows from OpenRouter-style lists", async () => {
     vi.stubGlobal(
       "fetch",
-      vi.fn().mockResolvedValue(new Response(JSON.stringify({ data: [{ id: "a", context_length: 32768 }, { id: "b" }] }))),
+      vi.fn().mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            data: [{ id: "a", context_length: 32768 }, { id: "b" }],
+          }),
+        ),
+      ),
     );
     expect(await testConnection("https://example.test/v1", "k")).toEqual([
       { id: "a", contextWindow: 32768 },
@@ -98,8 +165,18 @@ describe("LM Studio", () => {
       "fetch",
       list([
         { id: "embed", type: "embeddings", state: "loaded" },
-        { id: "big", type: "llm", state: "not-loaded", max_context_length: 262144 },
-        { id: "small", type: "llm", state: "loaded", loaded_context_length: 4096 },
+        {
+          id: "big",
+          type: "llm",
+          state: "not-loaded",
+          max_context_length: 262144,
+        },
+        {
+          id: "small",
+          type: "llm",
+          state: "loaded",
+          loaded_context_length: 4096,
+        },
       ]),
     );
     expect(await testConnection("http://localhost:1234/v1", "")).toEqual([

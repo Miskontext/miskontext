@@ -51,7 +51,7 @@ export function HomeScreen({
     setBusy(s.id);
     setError(null);
     try {
-      onStarted(await createRun({ task: s.task, docs: s.docs, dummies: s.dummies }));
+      onStarted(await createRun({ task: s.task, docs: s.docs, dummies: s.dummies, contextName: s.label.replace(/ \(.*\)$/, "") }));
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't start the crash test.");
       setBusy(null);

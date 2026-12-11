@@ -3,9 +3,28 @@ import type { Doc } from "../../shared/schema.ts";
 
 // Pure helpers for saved contexts (the database side is in db.ts).
 
-/** The same docs give the same fingerprint, whatever order they were added in. */
+const byName = (a: string[], b: string[]) => (a[0]! < b[0]! ? -1 : a[0]! > b[0]! ? 1 : 0);
+
+/** Whitespace that doesn't change what a doc says: line endings, trailing spaces, extra blank lines. */
+const normalize = (text: string) =>
+  text
+    .replace(/\r\n?/g, "\n")
+    .replace(/[ \t]+$/gm, "")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+
+/**
+ * The same docs give the same fingerprint, whatever order they were added in
+ * and whatever their blank lines and trailing spaces.
+ */
 export function docsFingerprint(docs: Doc[]): string {
-  const canonical = docs.map((d) => [d.name.trim(), d.content.trim()]).sort((a, b) => (a[0]! < b[0]! ? -1 : a[0]! > b[0]! ? 1 : 0));
+  const canonical = docs.map((d) => [d.name.trim(), normalize(d.content)]).sort(byName);
+  return createHash("sha256").update(JSON.stringify(canonical)).digest("hex");
+}
+
+/** The fingerprint before whitespace was ignored, so contexts saved earlier still match. */
+export function legacyDocsFingerprint(docs: Doc[]): string {
+  const canonical = docs.map((d) => [d.name.trim(), d.content.trim()]).sort(byName);
   return createHash("sha256").update(JSON.stringify(canonical)).digest("hex");
 }
 

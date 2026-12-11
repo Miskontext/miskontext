@@ -13,13 +13,7 @@ import {
   type SavedCustomDummy,
 } from "../shared/dummies.ts";
 import { createCustomDummy, updateCustomDummy } from "./api.ts";
-import {
-  getKey,
-  isLocal,
-  setKey,
-  testConnection,
-  type ModelInfo,
-} from "./ownModel.ts";
+import { getKey, isLocal, setKey, testConnection, type ModelInfo } from "./ownModel.ts";
 
 const THINKING_LABEL = {
   none: "None (fastest)",
@@ -55,12 +49,9 @@ export function CustomDummyEditor({
   });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const set = (patch: Partial<CustomDummy>) =>
-    setD((cur) => ({ ...cur, ...patch }));
+  const set = (patch: Partial<CustomDummy>) => setD((cur) => ({ ...cur, ...patch }));
   const own = !!d.endpoint;
-  const [key, setKeyInput] = useState(() =>
-    initial ? getKey(initial.id) : "",
-  );
+  const [key, setKeyInput] = useState(() => (initial ? getKey(initial.id) : ""));
   const [models, setModels] = useState<ModelInfo[] | null>(null);
   const [testing, setTesting] = useState<string | null>(null);
   const setEndpoint = (patch: Partial<NonNullable<CustomDummy["endpoint"]>>) =>
@@ -77,9 +68,7 @@ export function CustomDummyEditor({
 
   const test = async () => {
     if (!d.endpoint || !endpointUrlOk(d.endpoint.url)) {
-      setTesting(
-        "Use an https:// address, or http://localhost for a model on this computer.",
-      );
+      setTesting("Use an https:// address, or http://localhost for a model on this computer.");
       return;
     }
     setTesting("Testing…");
@@ -88,9 +77,7 @@ export function CustomDummyEditor({
       const found = await testConnection(d.endpoint.url, key);
       const loaded = found.filter((m) => m.loaded !== false);
       setModels(found);
-      const current =
-        found.find((m) => m.id === d.endpoint?.model) ??
-        (loaded.length === 1 ? loaded[0] : undefined);
+      const current = found.find((m) => m.id === d.endpoint?.model) ?? (loaded.length === 1 ? loaded[0] : undefined);
       if (current)
         setEndpoint({
           model: current.id,
@@ -111,9 +98,7 @@ export function CustomDummyEditor({
     setBusy(true);
     setError(null);
     try {
-      const saved = initial
-        ? await updateCustomDummy(initial.id, d)
-        : await createCustomDummy(d);
+      const saved = initial ? await updateCustomDummy(initial.id, d) : await createCustomDummy(d);
       if (own) setKey(saved.id, key);
       onSaved(saved);
     } catch (err) {
@@ -127,12 +112,7 @@ export function CustomDummyEditor({
       <div className="editor-row">
         <label className="field emoji-field">
           <span>Emoji</span>
-          <input
-            value={d.emoji}
-            maxLength={8}
-            required
-            onChange={(e) => set({ emoji: e.target.value })}
-          />
+          <input value={d.emoji} maxLength={8} required onChange={(e) => set({ emoji: e.target.value })} />
         </label>
         <label className="field">
           <span>Name</span>
@@ -146,47 +126,11 @@ export function CustomDummyEditor({
         </label>
       </div>
 
-      <label className="field">
-        <span>Who they are</span>
-        <textarea
-          rows={4}
-          maxLength={600}
-          value={d.description}
-          placeholder="e.g. A part-time contractor in another time zone who has never used our billing tool and reads docs on a phone."
-          onChange={(e) => set({ description: e.target.value })}
-        />
-        <small className="muted">
-          {d.description.length}/600. The honesty rules still apply: quotes must
-          be exact, gaps become crashes.
-        </small>
-      </label>
-
-      <fieldset className="field radio-row">
-        <legend className="field-label">Starting level</legend>
-        {LEVEL_IDS.map((id) => (
-          <label key={id} className={`chip ${d.baseLevel === id ? "on" : ""}`}>
-            <input
-              type="radio"
-              name="level"
-              checked={d.baseLevel === id}
-              onChange={() => set({ baseLevel: id })}
-            />
-            <span aria-hidden="true">{LEVELS[id].emoji}</span>{" "}
-            {LEVELS[id].label}
-          </label>
-        ))}
-      </fieldset>
-
       <fieldset className="field radio-row">
         <legend className="field-label">Runs on</legend>
         <label className={`chip ${!own ? "on" : ""}`}>
-          <input
-            type="radio"
-            name="runs-on"
-            checked={!own}
-            onChange={() => set({ endpoint: null })}
-          />{" "}
-          Our hosted models
+          <input type="radio" name="runs-on" checked={!own} onChange={() => set({ endpoint: null })} /> Our hosted
+          models
         </label>
         <label className={`chip ${own ? "on" : ""}`}>
           <input
@@ -210,9 +154,9 @@ export function CustomDummyEditor({
       {own && d.endpoint ? (
         <div className="own-endpoint">
           <p className="muted small">
-            Any OpenAI-compatible server: LM Studio, Ollama, OpenRouter, your
-            company's gateway. Your browser calls it directly when you run a
-            test, so it runs as an AI agent with the same honesty checks.
+            Any OpenAI-compatible server: LM Studio, Ollama, OpenRouter, your company's gateway. Your browser calls it
+            directly when you run a test. It runs as an AI agent with exactly the same rules and checks as the hosted
+            models (Nano, Super, Ultra), so comparing them shows the difference the model makes.
           </p>
           <label className="field">
             <span>Address</span>
@@ -224,21 +168,9 @@ export function CustomDummyEditor({
             />
           </label>
           <label className="field">
-            <span>
-              API key{" "}
-              {isLocal(d.endpoint.url)
-                ? "(often not needed on this computer)"
-                : ""}
-            </span>
-            <input
-              type="password"
-              autoComplete="off"
-              value={key}
-              onChange={(e) => setKeyInput(e.target.value)}
-            />
-            <small className="muted">
-              Kept only in this browser. Miskontext's server never sees it.
-            </small>
+            <span>API key {isLocal(d.endpoint.url) ? "(often not needed on this computer)" : ""}</span>
+            <input type="password" autoComplete="off" value={key} onChange={(e) => setKeyInput(e.target.value)} />
+            <small className="muted">Kept only in this browser. Miskontext's server never sees it.</small>
           </label>
           <div className="editor-row">
             <label className="field">
@@ -281,9 +213,7 @@ export function CustomDummyEditor({
                 placeholder="Unknown"
                 onChange={(e) =>
                   setEndpoint({
-                    contextWindow: e.target.value
-                      ? Number(e.target.value)
-                      : null,
+                    contextWindow: e.target.value ? Number(e.target.value) : null,
                   })
                 }
               />
@@ -303,32 +233,50 @@ export function CustomDummyEditor({
       ) : (
         <>
           <label className="toggle">
-            <input
-              type="checkbox"
-              checked={d.strict}
-              onChange={(e) => set({ strict: e.target.checked })}
-            />
+            <input type="checkbox" checked={d.strict} onChange={(e) => set({ strict: e.target.checked })} />
             <span>
-              <strong>AI agent mode.</strong> Follows the docs literally, can't
-              ask anyone, and counts "the usual way" as missing.
+              <strong>AI agent mode.</strong> Follows the docs literally, can't ask anyone, and counts "the usual way"
+              as missing. Uses the same rules as the hosted AI agents, so there's no experience level.
             </span>
           </label>
+          <label className="field">
+            <span>Who they are</span>
+            <textarea
+              rows={4}
+              maxLength={600}
+              value={d.description}
+              placeholder="e.g. A part-time contractor in another time zone who has never used our billing tool and reads docs on a phone."
+              onChange={(e) => set({ description: e.target.value })}
+            />
+            <small className="muted">
+              {d.description.length}/600. The honesty rules still apply: quotes must be exact, gaps become crashes.
+            </small>
+          </label>
+
+          {!d.strict && (
+            <fieldset className="field radio-row">
+              <legend className="field-label">Experience</legend>
+              {LEVEL_IDS.map((id) => (
+                <label key={id} className={`chip ${d.baseLevel === id ? "on" : ""}`}>
+                  <input
+                    type="radio"
+                    name="level"
+                    checked={d.baseLevel === id}
+                    onChange={() => set({ baseLevel: id })}
+                  />
+                  <span aria-hidden="true">{LEVELS[id].emoji}</span> {LEVELS[id].label}
+                </label>
+              ))}
+              <small className="muted level-blurb">{LEVELS[d.baseLevel].blurb}</small>
+            </fieldset>
+          )}
 
           <div className="editor-row">
             <label className="field">
               <span>Model</span>
-              <select
-                value={d.model}
-                onChange={(e) =>
-                  set({ model: e.target.value as CustomDummy["model"] })
-                }
-              >
+              <select value={d.model} onChange={(e) => set({ model: e.target.value as CustomDummy["model"] })}>
                 {MODEL_IDS.map((id) => (
-                  <option
-                    key={id}
-                    value={id}
-                    disabled={MODELS[id].ownerOnly && !isOwner}
-                  >
+                  <option key={id} value={id} disabled={MODELS[id].ownerOnly && !isOwner}>
                     {MODELS[id].label}
                     {MODELS[id].ownerOnly && !isOwner ? " (owner only)" : ""}
                   </option>
@@ -337,30 +285,19 @@ export function CustomDummyEditor({
             </label>
             <label className="field">
               <span>Thinking</span>
-              <select
-                value={d.thinking}
-                onChange={(e) =>
-                  set({ thinking: e.target.value as CustomDummy["thinking"] })
-                }
-              >
+              <select value={d.thinking} onChange={(e) => set({ thinking: e.target.value as CustomDummy["thinking"] })}>
                 {THINKING.map((t) => (
-                  <option
-                    key={t}
-                    value={t}
-                    disabled={OWNER_ONLY_THINKING.includes(t) && !isOwner}
-                  >
+                  <option key={t} value={t} disabled={OWNER_ONLY_THINKING.includes(t) && !isOwner}>
                     {THINKING_LABEL[t]}
-                    {OWNER_ONLY_THINKING.includes(t) && !isOwner
-                      ? " (owner only)"
-                      : ""}
+                    {OWNER_ONLY_THINKING.includes(t) && !isOwner ? " (owner only)" : ""}
                   </option>
                 ))}
               </select>
             </label>
           </div>
           <p className="muted small">
-            About {formatCents(estimateCostUsd(d.model, d.thinking))} of AI per
-            run on a small doc set. You don't pay for it.
+            About {formatCents(estimateCostUsd(d.model, d.thinking))} of AI per run on a small doc set. You don't pay
+            for it.
           </p>
         </>
       )}

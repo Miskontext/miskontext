@@ -20,8 +20,9 @@ export function MyDummiesScreen({ me, onChanged }: { me: MeView; onChanged: () =
         <div>
           <h1 className="page-title">My dummies</h1>
           <p className="muted">
-            Your own newcomers: a contractor, a support hire, an AI coding agent. They show up next to the trainee, junior
-            and senior when you set up a test. {me.customDummies.length} of {MAX_CUSTOM_DUMMIES}.
+            Your own testers: a new hire you describe (a contractor, a support hire), or your own AI model next to ours.
+            People show up next to the trainee, junior and senior; AI agents next to Nano, Super and Ultra.{" "}
+            {me.customDummies.length} of {MAX_CUSTOM_DUMMIES}.
           </p>
         </div>
         {!editing && me.customDummies.length < MAX_CUSTOM_DUMMIES && (
@@ -57,7 +58,9 @@ export function MyDummiesScreen({ me, onChanged }: { me: MeView; onChanged: () =
                 <p className="muted small">
                   {d.endpoint
                     ? `Your own model · ${d.endpoint.model} · AI agent mode`
-                    : `${LEVELS[d.baseLevel].label} · ${MODELS[d.model].label} · ${d.thinking} thinking${d.strict ? " · AI agent mode" : ""}`}
+                    : d.strict
+                      ? `AI agent mode · ${MODELS[d.model].label} · ${d.thinking} thinking`
+                      : `${LEVELS[d.baseLevel].label} · ${MODELS[d.model].label} · ${d.thinking} thinking`}
                 </p>
               </div>
               <button className="ghost small" onClick={() => setEditing(d)}>

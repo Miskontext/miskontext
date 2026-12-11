@@ -306,11 +306,12 @@ export async function userUsageSince(userId: string, since: Date): Promise<{ run
 
 // ---------- Accounts ----------
 
-export async function listUserRuns(userId: string, limit = 30): Promise<RunSummary[]> {
-  const runs = await db.sql<RunRow & { doc_names: string[] | null }>`
-    SELECT id, task, created_at, parent_run_id,
-      (SELECT array_agg(d->>'name') FROM jsonb_array_elements(docs) d) AS doc_names
-    FROM runs WHERE user_id = ${userId} ORDER BY created_at DESC LIMIT ${limit}`;
+export async function listUserRuns(userId: string, limit = 60): Promise<RunSummary[]> {
+  const runs = await db.sql<RunRow & { doc_names: string[] | null; context_name: string | null }>`
+    SELECT r.id, r.task, r.created_at, r.parent_run_id, c.id AS context_id, c.name AS context_name,
+      (SELECT array_agg(d->>'name') FROM jsonb_array_elements(r.docs) d) AS doc_names
+    FROM runs r LEFT JOIN contexts c ON c.id = r.context_id AND c.user_id = ${userId}
+    WHERE r.user_id = ${userId} ORDER BY r.created_at DESC LIMIT ${limit}`;
   if (runs.length === 0) return [];
   const ids = runs.map((r) => r.id);
   const dummies = await db.sql<DummyRow & { run_id: string }>`
@@ -321,8 +322,11 @@ export async function listUserRuns(userId: string, limit = 30): Promise<RunSumma
     createdAt: new Date(r.created_at).toISOString(),
     parentRunId: r.parent_run_id,
     docNames: r.doc_names ?? [],
+    contextId: r.context_id ?? null,
+    contextName: r.context_name ?? null,
     dummies: dummies
       .filter((d) => d.run_id === r.id)
+      .sort((a, b) => dummyOrder(a.dummy) - dummyOrder(b.dummy))
       .map((d) => {
         const meta = metaFor(d.dummy, d.config);
         return {
@@ -394,12 +398,22 @@ export async function claimRuns(
 export async function saveContextForRun(
   userId: string,
   docs: Doc[],
-  opts: { contextId?: string | null; name: string; fingerprint: string; newId: string; max: number },
+  opts: { contextId?: string | null; name: string; fingerprint: string; legacyFingerprint: string; newId: string; max: number },
 ): Promise<string | null> {
-  const [same] = await db.sql<{ id: string }>`
-    UPDATE contexts SET last_used_at = NOW()
-    WHERE user_id = ${userId} AND fingerprint = ${opts.fingerprint} RETURNING id`;
-  if (same) return same.id;
+  // Same docs: reuse that context. Contexts saved before whitespace was ignored
+  // match by their old fingerprint and move to the new one.
+  const [same] = await db.sql<{ id: string; fingerprint: string }>`
+    SELECT id, fingerprint FROM contexts
+    WHERE user_id = ${userId} AND fingerprint IN (${opts.fingerprint}, ${opts.legacyFingerprint})
+    ORDER BY (fingerprint = ${opts.fingerprint}) DESC LIMIT 1`;
+  if (same) {
+    await db.sql`
+      UPDATE contexts SET last_used_at = NOW(),
+        fingerprint = CASE WHEN EXISTS (SELECT 1 FROM contexts WHERE user_id = ${userId} AND fingerprint = ${opts.fingerprint})
+                           THEN fingerprint ELSE ${opts.fingerprint} END
+      WHERE id = ${same.id}`;
+    return same.id;
+  }
 
   if (opts.contextId) {
     const [updated] = await db.sql<{ id: string }>`
@@ -416,6 +430,18 @@ export async function saveContextForRun(
     ON CONFLICT (user_id, fingerprint) DO UPDATE SET last_used_at = NOW()
     RETURNING id`;
   return row?.id ?? null;
+}
+
+/** The context of a run, if it belongs to this user: reruns join their original's context. */
+export async function getOwnRunContextId(runId: string, userId: string): Promise<string | null> {
+  const [row] = await db.sql<{ context_id: string | null }>`
+    SELECT r.context_id FROM runs r JOIN contexts c ON c.id = r.context_id
+    WHERE r.id = ${runId} AND c.user_id = ${userId}`;
+  return row?.context_id ?? null;
+}
+
+export async function touchContext(id: string) {
+  await db.sql`UPDATE contexts SET last_used_at = NOW() WHERE id = ${id}`;
 }
 
 export async function setRunContext(runId: string, contextId: string) {

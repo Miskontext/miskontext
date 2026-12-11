@@ -78,6 +78,8 @@ export function resolveDummy(id: string, opts: { custom: SavedCustomDummy[]; isO
   if (isCustom(id)) {
     const saved = opts.custom.find((c) => `${CUSTOM_PREFIX}${c.id}` === id);
     if (!saved) return { ok: false, error: "That custom dummy doesn't exist or isn't yours." };
+    // Own endpoints always run as AI agents: they stand in for a deployed bot.
+    const agent = saved.strict || !!saved.endpoint;
     if (!saved.endpoint && !opts.isOwner && (MODELS[saved.model].ownerOnly || OWNER_ONLY_THINKING.includes(saved.thinking))) {
       return { ok: false, error: `"${saved.name}" uses a model or thinking level that isn't available on your account yet.` };
     }
@@ -85,11 +87,14 @@ export function resolveDummy(id: string, opts: { custom: SavedCustomDummy[]; isO
       ok: true,
       config: {
         meta: { label: saved.name, emoji: saved.emoji, blurb: saved.description.slice(0, 140) },
-        level: saved.baseLevel,
-        legacy: null,
-        description: saved.description || null,
-        // Own endpoints always run as AI agents: they stand in for a deployed bot.
-        strict: saved.strict || !!saved.endpoint,
+        // AI agent mode and own models use the hosted agents' exact prompt, so
+        // comparing them with Nano, Super and Ultra changes only the model.
+        // Experience levels are for people. Own models also skip the
+        // description: it would be one more difference from the hosted agents.
+        level: agent ? null : saved.baseLevel,
+        legacy: agent ? "agent" : null,
+        description: saved.endpoint ? null : saved.description || null,
+        strict: agent,
         model: saved.model,
         thinking: saved.thinking,
         fallback: MODELS[saved.model].provider === "gateway" ? "nemotron-nano" : null,

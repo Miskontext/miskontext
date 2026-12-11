@@ -1,4 +1,4 @@
-import { contextName, docsFingerprint } from "../netlify/lib/contexts.ts";
+import { contextName, docsFingerprint, legacyDocsFingerprint } from "../netlify/lib/contexts.ts";
 import { checkPublicUrl, docNameFor, htmlToText, isPrivateAddress, rawGithubUrl } from "../netlify/lib/webpage.ts";
 import { describe, expect, it } from "vitest";
 import { cacheKey, creditPeriodStart, resolveDummy } from "../netlify/lib/config.ts";
@@ -151,6 +151,15 @@ describe("saved contexts", () => {
     expect(docsFingerprint([a, b])).toBe(docsFingerprint([b, a]));
     expect(docsFingerprint([a, b])).not.toBe(docsFingerprint([a, { ...b, content: "Install other things." }]));
     expect(docsFingerprint([a])).toMatch(/^[a-f0-9]{64}$/);
+  });
+
+  it("ignores blank lines, trailing spaces and line endings, but not wording", () => {
+    const para = { ...a, content: "# Lantern\n\nRun it." };
+    const spaced = { ...a, content: "# Lantern  \r\n\n\n\nRun it.\n\n" };
+    expect(docsFingerprint([spaced, b])).toBe(docsFingerprint([para, b]));
+    expect(docsFingerprint([{ ...a, content: a.content + " Also restart." }, b])).not.toBe(docsFingerprint([a, b]));
+    // Contexts saved before still match through the old fingerprint.
+    expect(legacyDocsFingerprint([b, a])).toBe(legacyDocsFingerprint([a, b]));
   });
 
   it("names a context from the hint, then the README title, then the first file", () => {

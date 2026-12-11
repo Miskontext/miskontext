@@ -148,6 +148,9 @@ export interface RunSummary {
   createdAt: string;
   parentRunId: string | null;
   docNames: string[];
+  /** The saved context these docs belong to, for grouping. */
+  contextId: string | null;
+  contextName: string | null;
   dummies: { emoji: string; label: string; crashes: number | null; status: DummyStatus }[];
 }
 

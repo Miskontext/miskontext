@@ -1,6 +1,6 @@
 import type { Config, Context } from "@netlify/functions";
 import { CreateRunSchema, MAX_CONTEXTS } from "../../shared/schema.ts";
-import { contextName, docsFingerprint } from "../lib/contexts.ts";
+import { contextName, docsFingerprint, legacyDocsFingerprint } from "../lib/contexts.ts";
 import { getUser, isJsonRequest } from "../lib/auth.ts";
 import { LIMITS, cacheKey, claimHash, resolveDummy, visitorHash, type DummyConfig } from "../lib/config.ts";
 import { MODELS, OWNER_ONLY_THINKING } from "../../shared/dummies.ts";
@@ -11,7 +11,9 @@ import {
   publicCostToday,
   runExists,
   runsToday,
+  getOwnRunContextId,
   saveContextForRun,
+  touchContext,
   saveSettings,
 } from "../lib/db.ts";
 import { startWorker } from "../lib/worker.ts";
@@ -86,15 +88,22 @@ async function handle(req: Request, context: Context): Promise<Response> {
 
   const id = crypto.randomUUID().replace(/-/g, "").slice(0, 12);
   // Signed in: keep these docs as a saved context (skipped once the account has the maximum).
-  const savedContextId = user
-    ? await saveContextForRun(user.id, docs, {
+  // A rerun with answers joins its original's context and leaves that context's
+  // docs as they were, so the original docs still match it next time. (Starting
+  // from the rerun with "Edit and run again" passes contextId and updates it.)
+  const parentContext = !contextId && user && parentRunId ? await getOwnRunContextId(parentRunId, user.id) : null;
+  if (parentContext) await touchContext(parentContext);
+  const savedContextId = !user
+    ? null
+    : (parentContext ??
+      (await saveContextForRun(user.id, docs, {
         contextId,
         name: contextName(docs, nameHint),
         fingerprint: docsFingerprint(docs),
+        legacyFingerprint: legacyDocsFingerprint(docs),
         newId: crypto.randomUUID().replace(/-/g, "").slice(0, 12),
         max: MAX_CONTEXTS,
-      })
-    : null;
+      })));
   const { queued } = await createRun({
     id,
     task,

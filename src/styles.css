@@ -510,3 +510,10 @@ select {
 .planted-table td.is-caught { color: var(--ok); }
 .planted-table td.is-missed { color: var(--muted); }
 .hero-sub { display: block; margin-top: 0.15em; font-size: 0.55em; line-height: 1.2; color: var(--muted); font-weight: 700; }
+.level-blurb { flex-basis: 100%; }
+
+/* ---------- My runs: grouped by context ---------- */
+.run-groups { display: grid; gap: 22px; }
+.run-group { display: grid; gap: 8px; }
+.run-group-title { margin: 0; font-size: 1.05rem; }
+.run-group-more { justify-self: start; }

@@ -130,3 +130,18 @@ describe("looksOffTopic votes", () => {
     expect(looksOffTopic([lane("junior", [found("a.md"), found("a.md")])])).toBe(false);
   });
 });
+
+describe("My runs", () => {
+  it("groups runs by context, newest first, with unsaved runs last", async () => {
+    const { groupByContext } = await import("../src/MyRunsScreen.tsx");
+    const run = (id: string, contextId: string | null, contextName: string | null) => ({
+      id, task: "t", createdAt: "2026-12-11T00:00:00Z", parentRunId: null, docNames: [], contextId, contextName, dummies: [],
+    });
+    const groups = groupByContext([run("1", null, null), run("2", "c1", "Lantern"), run("3", "c2", "Northwind"), run("4", "c1", "Lantern")]);
+    expect(groups.map((g) => [g.name, g.runs.map((r) => r.id).join("")])).toEqual([
+      ["Lantern", "24"],
+      ["Northwind", "3"],
+      ["Not saved as a context", "1"],
+    ]);
+  });
+});

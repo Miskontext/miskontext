@@ -11,7 +11,7 @@ import {
 } from "../../shared/schema.ts";
 import { changePassword, getUser, isJsonRequest } from "../lib/auth.ts";
 import { LIMITS, claimHash, creditPeriodStart, visitorHash } from "../lib/config.ts";
-import { contextName, docsFingerprint } from "../lib/contexts.ts";
+import { contextName, docsFingerprint, legacyDocsFingerprint } from "../lib/contexts.ts";
 import {
   claimRuns,
   deleteCustomDummy,
@@ -121,6 +121,7 @@ export default async (req: Request, context: Context) => {
       const contextId = await saveContextForRun(user.id, run.docs, {
         name: contextName(run.docs),
         fingerprint: docsFingerprint(run.docs),
+        legacyFingerprint: legacyDocsFingerprint(run.docs),
         newId: randomBytes(6).toString("hex"),
         max: MAX_CONTEXTS,
       });

@@ -444,24 +444,46 @@ select {
 .panel-row { border: 1.5px solid var(--line); border-radius: 12px; padding: 12px 14px; background: var(--surface); }
 .primary.small { padding: 7px 12px; font-size: 0.85rem; box-shadow: 3px 3px 0 var(--hazard); }
 .context-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
-.context-row {
-  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 16px; align-items: start;
+.context-card {
+  all: unset; box-sizing: border-box; cursor: pointer; display: grid; gap: 4px; width: 100%; min-width: 0;
   border: 1.5px solid var(--line); border-radius: 12px; padding: 14px 16px; background: var(--surface);
 }
-.context-main { display: grid; gap: 4px; min-width: 0; }
-.context-main p { margin: 0; }
-.context-name { all: unset; cursor: text; font-weight: 800; font-size: 1.05rem; border-bottom: 1.5px dashed transparent; justify-self: start; }
+.context-card:hover, .context-card:focus-visible { border-color: var(--ink); }
+.context-card:focus-visible { outline: 3px solid var(--hazard); }
+.context-card-name { font-weight: 800; font-size: 1.05rem; }
+.context-meta { font-size: 0.85rem; color: var(--muted); margin: 0; }
+.context-name { all: unset; cursor: text; font: inherit; border-bottom: 1.5px dashed transparent; }
+.context-name span { font-size: 0.8em; color: var(--muted); }
 .context-name:hover { border-bottom-color: var(--muted); }
 .context-name:focus-visible { outline: 3px solid var(--hazard); }
-.context-rename { font-weight: 800; padding: 4px 8px; max-width: 420px; }
-.context-meta { font-size: 0.85rem; color: var(--muted); }
-.context-actions { display: flex; gap: 8px; align-items: center; }
-.context-docs { grid-column: 1 / -1; display: grid; gap: 6px; }
-.context-docs summary { cursor: pointer; font-size: 0.85rem; font-weight: 700; }
-.context-docs pre { white-space: pre-wrap; background: var(--paper); border: 1px solid var(--line); border-radius: 10px; padding: 12px; font-size: 0.8rem; max-height: 280px; overflow: auto; margin: 6px 0 0; }
+.context-rename { font-weight: 800; font-size: 1.1rem; padding: 4px 8px; flex: 1; margin-right: 12px; }
+.context-dialog { width: min(820px, calc(100vw - 24px)); max-height: calc(100dvh - 32px); overflow-y: auto; overscroll-behavior: contain; }
 @media (max-width: 560px) {
-  .context-row { grid-template-columns: minmax(0, 1fr); }
+  .doc-view { max-height: 40dvh; }
+  .context-runs { max-height: none; overflow: visible; }
 }
+.context-dialog .dialog-head h2 { font-size: 1.35rem; }
+.context-section { display: grid; gap: 8px; min-width: 0; }
+.context-section h3 { margin: 0; font-size: 1rem; }
+.doc-tabs { display: flex; gap: 6px; flex-wrap: wrap; }
+.doc-tab {
+  all: unset; cursor: pointer; font-family: var(--mono); font-size: 0.8rem; padding: 5px 10px;
+  border: 1.5px solid var(--line); border-radius: 8px; background: var(--surface);
+}
+.doc-tab.is-on { border-color: var(--ink); background: var(--hazard); color: #15130f; font-weight: 700; }
+.doc-tab:focus-visible { outline: 3px solid var(--ink); }
+.doc-view {
+  margin: 0; white-space: pre-wrap; word-break: break-word; background: var(--surface); border: 1.5px solid var(--line);
+  border-radius: 10px; padding: 12px 14px; font-size: 0.82rem; max-height: 320px; overflow: auto;
+}
+.context-runs { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; max-height: 220px; overflow-y: auto; }
+.context-run {
+  all: unset; box-sizing: border-box; cursor: pointer; display: grid; gap: 2px; width: 100%; min-width: 0;
+  border: 1.5px solid var(--line); border-radius: 10px; padding: 8px 12px; background: var(--surface);
+}
+.context-run:hover, .context-run:focus-visible { border-color: var(--ink); }
+.context-dialog-actions { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.ghost.danger { color: var(--crash, #c0392b); }
 
 /* ---------- Wizard: saved contexts ---------- */
 .saved-contexts { border: 1.5px solid var(--line); border-radius: 12px; background: var(--surface); padding: 10px 12px; }

@@ -75,7 +75,7 @@ export function App() {
         );
       }
       if (section === "runs") return <MyRunsScreen me={me} onOpenRun={openRun} />;
-      if (section === "contexts") return <MyContextsScreen onUseSetup={openSetupWith} />;
+      if (section === "contexts") return <MyContextsScreen onUseSetup={openSetupWith} onOpenRun={openRun} />;
       return <MyDummiesScreen me={me} onChanged={refreshMe} />;
     }
     return (

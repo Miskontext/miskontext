@@ -19,7 +19,8 @@ export interface RepoRef {
 
 export function parseRepoUrl(input: string): RepoRef | null {
   const trimmed = input.trim().replace(/\.git$/, "");
-  const short = trimmed.match(/^([\w.-]+)\/([\w.-]+)$/);
+  // "owner/repo" (GitHub owners can't contain dots, so "example.com/guide" isn't one).
+  const short = trimmed.match(/^([\w-]+)\/([\w.-]+)$/);
   if (short) return { owner: short[1]!, repo: short[2]!, ref: null, path: "" };
   let url: URL;
   try {
@@ -31,6 +32,8 @@ export function parseRepoUrl(input: string): RepoRef | null {
   const [owner, repo, kind, ref, ...rest] = url.pathname.split("/").filter(Boolean);
   if (!owner || !repo) return null;
   if (kind === "tree" && ref) return { owner, repo, ref, path: rest.join("/") };
+  // A single file (/blob/...) is imported as one page, not as the whole repo.
+  if (kind === "blob") return null;
   return { owner, repo, ref: null, path: "" };
 }
 

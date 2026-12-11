@@ -1,3 +1,4 @@
+import { checkPublicUrl, docNameFor, htmlToText, isPrivateAddress, rawGithubUrl } from "../netlify/lib/webpage.ts";
 import { describe, expect, it } from "vitest";
 import { cacheKey, creditPeriodStart, resolveDummy } from "../netlify/lib/config.ts";
 import { buildSystemPrompt } from "../netlify/lib/dummies.ts";
@@ -89,5 +90,42 @@ describe("github import", () => {
     expect(scorePath("CONTRIBUTING.md")).toBeGreaterThan(scorePath("CHANGELOG.md"));
     expect(scorePath("node_modules/x/README.md")).toBe(-1);
     expect(scorePath("src/index.ts")).toBe(-1);
+  });
+});
+
+describe("link import", () => {
+  it("routes GitHub links: repos to the repo import, single files to the page import", () => {
+    expect(parseRepoUrl("netlify/cli")?.repo).toBe("cli");
+    expect(parseRepoUrl("github.com/netlify/cli/tree/main/docs")?.path).toBe("docs");
+    expect(parseRepoUrl("https://github.com/netlify/cli/blob/main/README.md")).toBeNull();
+    expect(parseRepoUrl("docs.example.com/setup")).toBeNull();
+    expect(rawGithubUrl(new URL("https://github.com/o/r/blob/main/docs/setup.md")).toString()).toBe(
+      "https://raw.githubusercontent.com/o/r/main/docs/setup.md",
+    );
+  });
+
+  it("refuses private and odd addresses", async () => {
+    for (const ip of ["127.0.0.1", "10.1.2.3", "172.20.0.1", "192.168.1.1", "169.254.169.254", "100.64.0.1", "0.0.0.0", "::1", "fd00::1", "fe80::1", "::ffff:127.0.0.1"]) {
+      expect(isPrivateAddress(ip), ip).toBe(true);
+    }
+    for (const ip of ["8.8.8.8", "104.18.0.1", "2606:4700::1"]) expect(isPrivateAddress(ip), ip).toBe(false);
+    expect(await checkPublicUrl(new URL("http://example.com"))).toMatch(/https/);
+    expect(await checkPublicUrl(new URL("https://localhost/x"))).toMatch(/public/);
+    expect(await checkPublicUrl(new URL("https://127.0.0.1/x"))).toMatch(/public/);
+    expect(await checkPublicUrl(new URL("https://[::1]/x"))).toMatch(/public/);
+    expect(await checkPublicUrl(new URL("https://example.com:8443/x"))).toMatch(/port/);
+  });
+
+  it("turns HTML into readable text and names the doc", () => {
+    const { title, text } = htmlToText(
+      "<html><head><title>Setup &amp; deploy</title><style>x{}</style></head><body><nav>Menu</nav><main><h2>Install</h2><p>Run <code>npm i</code>.</p><ul><li>One</li><li>Two</li></ul><script>alert(1)</script></main></body></html>",
+    );
+    expect(title).toBe("Setup & deploy");
+    expect(text).toContain("## Install");
+    expect(text).toContain("Run `npm i`.");
+    expect(text).toContain("- One");
+    expect(text).not.toMatch(/Menu|alert|x\{\}/);
+    expect(docNameFor(new URL("https://docs.example.com/guide"), title)).toBe("setup-deploy.md");
+    expect(docNameFor(new URL("https://raw.githubusercontent.com/o/r/main/SETUP.md"), null)).toBe("SETUP.md");
   });
 });

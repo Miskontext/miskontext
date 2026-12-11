@@ -1,5 +1,5 @@
 import type { CustomDummy, SavedCustomDummy } from "../shared/dummies.ts";
-import type { CreateRunInput, Doc, MeView, RunSummary, RunView, SavedSetup, Settings, SetupInput } from "../shared/schema.ts";
+import type { CreateRunInput, Doc, Draft, DraftInput, MeView, RunSummary, RunView, Settings } from "../shared/schema.ts";
 
 async function call<T>(path: string, init?: { method?: string; body?: unknown }): Promise<T> {
   const res = await fetch(path, {
@@ -93,8 +93,9 @@ export async function fetchRun(id: string): Promise<RunView> {
   return (await res.json()) as RunView;
 }
 
-export async function importGithub(url: string): Promise<{ repo: string; ref: string; docs: Doc[]; found: number }> {
-  return call("/api/import/github", { body: { url } });
+/** A GitHub repo link gives its most useful docs; any other public page gives one doc. */
+export async function importLink(url: string): Promise<{ docs: Doc[]; source: string; found: number }> {
+  return call("/api/import", { body: { url } });
 }
 
 // ---------- Account ----------
@@ -115,9 +116,9 @@ export const updateCustomDummy = async (id: string, d: CustomDummy) =>
   (await call<{ dummy: SavedCustomDummy }>(`/api/me/dummies/${id}`, { method: "PUT", body: d })).dummy;
 export const deleteCustomDummy = (id: string) => call(`/api/me/dummies/${id}`, { method: "DELETE" });
 
-export const fetchSetups = async () => (await call<{ setups: SavedSetup[] }>("/api/me/setups")).setups;
-export const saveSetup = (s: SetupInput) => call<{ id: string; replaced: boolean }>("/api/me/setups", { body: s });
-export const deleteSetup = (id: string) => call(`/api/me/setups/${id}`, { method: "DELETE" });
+export const fetchDraft = async () => (await call<{ draft: Draft | null }>("/api/me/draft")).draft;
+export const saveDraftRemote = (d: DraftInput) => call<{ updatedAt: string }>("/api/me/draft", { method: "PUT", body: d });
+export const clearDraftRemote = () => call("/api/me/draft", { method: "DELETE" });
 
 export async function fetchExampleRunId(): Promise<string | null> {
   try {

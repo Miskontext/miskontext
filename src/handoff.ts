@@ -1,7 +1,7 @@
 import type { Doc } from "../shared/schema.ts";
 
-// Carries a task + docs + dummy picks from another screen (a run, a saved setup)
-// into the setup form, which reads it once when it opens.
+// Carries a task + docs + dummy picks from a run ("Edit and run again")
+// into the setup wizard, which reads it once when the home page opens.
 
 export interface SetupDraft {
   task: string;

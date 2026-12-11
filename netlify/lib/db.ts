@@ -7,8 +7,8 @@ import type {
   DummyStatus,
   RunSummary,
   RunView,
-  SavedSetup,
-  SetupInput,
+  Draft,
+  DraftInput,
   Settings,
 } from "../../shared/schema.ts";
 import type { DummyConfig } from "./config.ts";
@@ -304,42 +304,26 @@ export async function deleteCustomDummy(userId: string, id: string): Promise<boo
   return rows.length > 0;
 }
 
-// ---------- Saved setups ----------
+// ---------- Setup draft ----------
 
-export async function listSetups(userId: string): Promise<SavedSetup[]> {
-  const rows = await db.sql<{ id: string; name: string; task: string; docs: Doc[]; dummies: string[]; updated_at: Date | string }>`
-    SELECT id, name, task, docs, dummies, updated_at FROM saved_setups
-    WHERE user_id = ${userId} ORDER BY updated_at DESC`;
-  return rows.map((r) => ({
-    id: r.id,
-    name: r.name,
-    task: r.task,
-    docs: r.docs,
-    dummies: r.dummies,
-    updatedAt: new Date(r.updated_at).toISOString(),
-  }));
+export async function getDraft(userId: string): Promise<Draft | null> {
+  const [r] = await db.sql<{ task: string; docs: Draft["docs"]; dummies: string[]; updated_at: Date | string }>`
+    SELECT task, docs, dummies, updated_at FROM setup_drafts WHERE user_id = ${userId}`;
+  return r ? { task: r.task, docs: r.docs, dummies: r.dummies, updatedAt: new Date(r.updated_at).toISOString() } : null;
 }
 
-/** Creates or overwrites (same name) a setup. */
-export async function saveSetup(userId: string, id: string, s: SetupInput): Promise<string> {
-  const [existing] = await db.sql<{ id: string }>`
-    SELECT id FROM saved_setups WHERE user_id = ${userId} AND lower(name) = lower(${s.name})`;
-  if (existing) {
-    await db.sql`
-      UPDATE saved_setups SET task = ${s.task}, docs = ${JSON.stringify(s.docs)}::jsonb,
-        dummies = ${JSON.stringify(s.dummies)}::jsonb, updated_at = NOW()
-      WHERE id = ${existing.id} AND user_id = ${userId}`;
-    return existing.id;
-  }
-  await db.sql`
-    INSERT INTO saved_setups (id, user_id, name, task, docs, dummies)
-    VALUES (${id}, ${userId}, ${s.name}, ${s.task}, ${JSON.stringify(s.docs)}::jsonb, ${JSON.stringify(s.dummies)}::jsonb)`;
-  return id;
+export async function saveDraft(userId: string, d: DraftInput): Promise<string> {
+  const [r] = await db.sql<{ updated_at: Date | string }>`
+    INSERT INTO setup_drafts (user_id, task, docs, dummies)
+    VALUES (${userId}, ${d.task}, ${JSON.stringify(d.docs)}::jsonb, ${JSON.stringify(d.dummies)}::jsonb)
+    ON CONFLICT (user_id) DO UPDATE SET task = EXCLUDED.task, docs = EXCLUDED.docs,
+      dummies = EXCLUDED.dummies, updated_at = NOW()
+    RETURNING updated_at`;
+  return new Date(r!.updated_at).toISOString();
 }
 
-export async function deleteSetup(userId: string, id: string): Promise<boolean> {
-  const rows = await db.sql<{ id: string }>`DELETE FROM saved_setups WHERE id = ${id} AND user_id = ${userId} RETURNING id`;
-  return rows.length > 0;
+export async function clearDraft(userId: string) {
+  await db.sql`DELETE FROM setup_drafts WHERE user_id = ${userId}`;
 }
 
 /**

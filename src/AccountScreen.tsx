@@ -1,8 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { LEVELS, MAX_CUSTOM_DUMMIES, MODELS, type SavedCustomDummy } from "../shared/dummies.ts";
-import { MAX_SETUPS, type MeView, type RunSummary, type SavedSetup } from "../shared/schema.ts";
-import { changePassword, deleteCustomDummy, deleteSetup, fetchMyRuns, fetchSetups } from "./api.ts";
-import type { SetupDraft } from "./handoff.ts";
+import type { MeView, RunSummary } from "../shared/schema.ts";
+import { changePassword, deleteCustomDummy, fetchMyRuns } from "./api.ts";
 import { CustomDummyEditor } from "./CustomDummyEditor.tsx";
 
 const usd = (n: number) => `$${n.toFixed(n < 1 ? 3 : 2)}`;
@@ -11,21 +10,17 @@ export function AccountScreen({
   me,
   onChanged,
   onOpenRun,
-  onUseSetup,
 }: {
   me: MeView;
   onChanged: () => void;
   onOpenRun: (id: string) => void;
-  onUseSetup: (draft: SetupDraft) => void;
 }) {
   const [runs, setRuns] = useState<RunSummary[] | null>(null);
-  const [setups, setSetups] = useState<SavedSetup[] | null>(null);
   const [editing, setEditing] = useState<SavedCustomDummy | "new" | null>(null);
   const isOwner = me.user?.role === "owner";
 
   useEffect(() => {
     fetchMyRuns().then(setRuns, () => setRuns([]));
-    fetchSetups().then(setSetups, () => setSetups([]));
   }, []);
 
   if (!me.user) return <p className="muted">Sign in to see your account.</p>;
@@ -34,12 +29,6 @@ export function AccountScreen({
     if (!confirm(`Delete "${d.name}"? Past runs keep their results.`)) return;
     await deleteCustomDummy(d.id).catch(() => undefined);
     onChanged();
-  };
-
-  const removeSetup = async (st: SavedSetup) => {
-    if (!confirm(`Delete the setup "${st.name}"? Runs made from it stay.`)) return;
-    await deleteSetup(st.id).catch(() => undefined);
-    setSetups((all) => all?.filter((x) => x.id !== st.id) ?? null);
   };
 
   return (
@@ -78,40 +67,6 @@ export function AccountScreen({
                     {r.docNames.length} {r.docNames.length === 1 ? "doc" : "docs"}: {r.docNames.slice(0, 4).join(", ")}
                     {r.docNames.length > 4 ? ", …" : ""}
                   </span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-
-      <section className="panel">
-        <h2 className="section-label">Saved setups ({setups?.length ?? 0}/{MAX_SETUPS})</h2>
-        {setups === null ? (
-          <p className="muted">Loading…</p>
-        ) : setups.length === 0 ? (
-          <p className="muted">
-            None yet. On the main page, fill in a task and docs, pick dummies, then use "Save setup" to keep them for later.
-          </p>
-        ) : (
-          <ul className="custom-list">
-            {setups.map((st) => (
-              <li key={st.id}>
-                <div>
-                  <strong>{st.name}</strong>
-                  <p className="muted small">
-                    {st.docs.length} {st.docs.length === 1 ? "doc" : "docs"} · {st.dummies.length}{" "}
-                    {st.dummies.length === 1 ? "dummy" : "dummies"} · {st.task || "no task yet"}
-                  </p>
-                </div>
-                <button
-                  className="ghost small"
-                  onClick={() => onUseSetup({ task: st.task, docs: st.docs, dummies: st.dummies, note: `Loaded "${st.name}".` })}
-                >
-                  Load
-                </button>
-                <button className="icon" onClick={() => void removeSetup(st)} aria-label={`Delete ${st.name}`}>
-                  ✕
                 </button>
               </li>
             ))}

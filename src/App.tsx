@@ -2,10 +2,11 @@ import { useCallback, useEffect, useState } from "react";
 import type { MeView } from "../shared/schema.ts";
 import { AccountScreen } from "./AccountScreen.tsx";
 import { claimLocalRuns, fetchMe, signOut } from "./api.ts";
+import { forgetLocalDraft } from "./draft.ts";
 import { sendToSetup, type SetupDraft } from "./handoff.ts";
 import { AuthDialog } from "./AuthDialog.tsx";
 import { RunScreen } from "./RunScreen.tsx";
-import { SetupScreen } from "./SetupScreen.tsx";
+import { HomeScreen } from "./HomeScreen.tsx";
 
 type Route = { kind: "setup" } | { kind: "run"; id: string } | { kind: "account" };
 
@@ -47,6 +48,8 @@ export function App() {
 
   const doSignOut = async () => {
     await signOut().catch(() => undefined);
+    // The draft lives on the account; don't leave a copy for the next person on this browser.
+    forgetLocalDraft();
     refreshMe();
     if (route.kind === "account") go({ kind: "setup" });
   };
@@ -93,12 +96,12 @@ export function App() {
           />
         ) : route.kind === "account" ? (
           me ? (
-            <AccountScreen me={me} onChanged={refreshMe} onOpenRun={openRun} onUseSetup={openSetupWith} />
+            <AccountScreen me={me} onChanged={refreshMe} onOpenRun={openRun} />
           ) : (
             <p className="muted">Loading…</p>
           )
         ) : (
-          <SetupScreen
+          <HomeScreen
             me={me}
             onStarted={(id) => {
               openRun(id);

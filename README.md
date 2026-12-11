@@ -14,14 +14,14 @@ You find out whether the job is **doable**, **doable with help**, or **impossibl
 | 🧑‍💻 | Junior | Knows the trade's tools, nothing about your team | NVIDIA Nemotron Super, light thinking |
 | 🎓 | Senior | Fills in the craft; stops only on facts only your team knows | NVIDIA Nemotron Ultra, deep thinking |
 
-Signed in, you get your run history, **saved setups** (a task, docs and dummies you can load again), "Edit and run again" on any run, and up to three **custom dummies**: describe who they are, pick a level, the model and how hard it thinks, and turn on **AI agent mode** (follows the docs literally, can't ask anyone).
+Setting up a test is a three-step wizard: the task, the docs (upload files or a zip, paste text, or import from a link: a GitHub repo or any public page), and who tests it. Your draft saves itself as you go. Signed in, it follows you to other devices, and you get your run history, "Edit and run again" on any run, and up to three **custom dummies**: describe who they are, pick a level, the model and how hard it thinks, and turn on **AI agent mode** (follows the docs literally, can't ask anyone).
 
 Docs come from pasting, files, a `.zip`, or a **public GitHub repo** (Miskontext picks the README, contributing guide and docs folder).
 
 ## Built on Netlify
 
 - **NVIDIA Nemotron** on Nebius plays all three dummies. Every report is checked against your docs: a quote that doesn't exist, or one quote stretched over many steps, becomes a crash. When the docs don't fit the task at all, the report says so.
-- **Netlify Database** stores runs, each dummy's progress and cost, accounts, sessions, saved setups and custom dummies. Results appear as each dummy finishes, reports can be shared by link, and an identical rerun reuses the saved report for free.
+- **Netlify Database** stores runs, each dummy's progress and cost, accounts, sessions, setup drafts and custom dummies. Results appear as each dummy finishes, reports can be shared by link, and an identical rerun reuses the saved report for free.
 - **Netlify Functions** with built-in rate limits and a background worker do the slow AI work; a daily budget keeps the free demo affordable.
 
 Miskontext simulates gaps in documentation. It doesn't measure real people.

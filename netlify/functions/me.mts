@@ -4,9 +4,8 @@ import { CustomDummySchema, MAX_CUSTOM_DUMMIES, MODELS, OWNER_ONLY_THINKING } fr
 import {
   ChangePasswordSchema,
   ClaimRunsSchema,
-  MAX_SETUPS,
   SettingsSchema,
-  SetupSchema,
+  DraftSchema,
   type MeView,
 } from "../../shared/schema.ts";
 import { changePassword, getUser, isJsonRequest } from "../lib/auth.ts";
@@ -16,9 +15,9 @@ import {
   runExists,
   setExampleRunId,
   deleteCustomDummy,
-  deleteSetup,
-  listSetups,
-  saveSetup,
+  clearDraft,
+  getDraft,
+  saveDraft,
   gatewaySpendSince,
   getSettings,
   listCustomDummies,
@@ -40,8 +39,7 @@ const json = (body: unknown, status = 200) =>
 // POST /api/me/dummies           create a custom dummy
 // PUT  /api/me/dummies/:id       update one
 // DELETE /api/me/dummies/:id     delete one
-// GET|POST /api/me/setups        saved setups (task + docs + dummies); POST with an existing name replaces it
-// DELETE /api/me/setups/:id      delete one
+// GET|PUT|DELETE /api/me/draft   the setup wizard's automatically saved draft
 // POST /api/me/claim             add runs this browser made before signing in
 // POST /api/me/example           owner: make a run the home page example
 export default async (req: Request, context: Context) => {
@@ -94,24 +92,19 @@ export default async (req: Request, context: Context) => {
 
   if (req.method === "GET" && section === "runs") return json({ runs: await listUserRuns(user.id) });
 
-  if (section === "setups") {
-    if (req.method === "GET") return json({ setups: await listSetups(user.id) });
-    if (req.method === "DELETE" && itemId) {
-      return (await deleteSetup(user.id, itemId)) ? json({ ok: true }) : json({ error: "Not found" }, 404);
+  if (section === "draft") {
+    if (req.method === "GET") return json({ draft: await getDraft(user.id) });
+    if (req.method === "DELETE") {
+      await clearDraft(user.id);
+      return json({ ok: true });
     }
-    if (req.method === "POST") {
-      const parsed = SetupSchema.safeParse(body);
-      if (!parsed.success) return json({ error: "Give the setup a name (up to 60 characters)." }, 400);
+    if (req.method === "PUT") {
+      const parsed = DraftSchema.safeParse(body);
+      if (!parsed.success) return json({ error: "That draft doesn't look right." }, 400);
       const tier = user.role === "owner" ? "owner" : "user";
       const chars = parsed.data.docs.reduce((n, d) => n + d.content.length, 0);
       if (chars > LIMITS.maxDocChars[tier]) return json({ error: "These docs are over your size limit." }, 413);
-      const existing = await listSetups(user.id);
-      const sameName = existing.some((x) => x.name.toLowerCase() === parsed.data.name.toLowerCase());
-      if (!sameName && existing.length >= MAX_SETUPS) {
-        return json({ error: `You can keep up to ${MAX_SETUPS} setups. Delete one on your account page first.` }, 400);
-      }
-      const id = await saveSetup(user.id, randomBytes(6).toString("hex"), parsed.data);
-      return json({ id, replaced: sameName }, sameName ? 200 : 201);
+      return json({ updatedAt: await saveDraft(user.id, parsed.data) });
     }
   }
 

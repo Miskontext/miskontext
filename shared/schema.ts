@@ -137,21 +137,19 @@ export interface RunSummary {
   dummies: { emoji: string; label: string; crashes: number | null; status: DummyStatus }[];
 }
 
-// ---------- Saved setups ----------
+// ---------- Setup draft ----------
 
-/** A named task + docs + dummy picks a signed-in user can load again. */
-export const SetupSchema = z.object({
-  name: z.string().trim().min(1).max(60),
-  task: z.string().trim().max(500),
-  docs: z.array(DocSchema).max(12),
+/** What the user was last working on in the setup wizard; saved automatically. */
+export const DraftSchema = z.object({
+  task: z.string().max(500),
+  // Docs being written may still be empty, so no minimum length here.
+  docs: z.array(z.object({ name: z.string().max(120), content: z.string().max(60_000) })).max(12),
   dummies: z.array(z.string().max(40)).max(6),
 });
-export type SetupInput = z.infer<typeof SetupSchema>;
-export interface SavedSetup extends SetupInput {
-  id: string;
+export type DraftInput = z.infer<typeof DraftSchema>;
+export interface Draft extends DraftInput {
   updatedAt: string;
 }
-export const MAX_SETUPS = 10;
 
 /** Runs this browser made before signing in, to add to the account. */
 export const ClaimRunsSchema = z.object({

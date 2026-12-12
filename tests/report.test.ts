@@ -62,6 +62,42 @@ describe("mergeQuestions keeps distinct questions apart", () => {
   });
 });
 
+describe("mergeQuestions with the task", () => {
+  const task = "Approve and send a $640 refund to a customer whose order arrived damaged.";
+  // Real questions from a Northwind run: 10 wordings of 6 gaps.
+  const merged = mergeQuestions(
+    [
+      lane("nano", [crash("Which timeframe (30 days or 14 days) applies to damaged-item refunds?"), crash("What is the usual limit for refunds?")]),
+      lane("super", [
+        crash("What is the exact dollar amount of the usual refund limit?"),
+        crash("Who is the lead that must approve refunds over the usual limit?"),
+        crash("Which admin panel do I use to issue refunds?"),
+        crash("Which tracker should I use to log the refund?"),
+        crash("Which standard macro should I use to notify the customer?"),
+      ]),
+      lane("ultra", [
+        crash("Which time limit applies for damaged-item refunds: 30 days or 14 days?"),
+        crash("Which admin panel do I use and how do I access it?"),
+        crash("Which macro is the standard macro for refund notifications?"),
+      ]),
+    ] as never,
+    task,
+  );
+  const group = (q: string) => merged.find((m) => m.question === q)?.dummies;
+
+  it("merges the same question asked in other words", () => {
+    expect(merged).toHaveLength(6);
+    expect(group("Which admin panel do I use to issue refunds?")).toEqual(["super", "ultra"]);
+    expect(group("What is the usual limit for refunds?")).toEqual(["nano", "super"]);
+  });
+
+  it("keeps different gaps apart even when they share the task's words", () => {
+    // A time limit and a dollar limit are different questions.
+    expect(group("Which timeframe (30 days or 14 days) applies to damaged-item refunds?")).toEqual(["nano", "ultra"]);
+    expect(group("Who is the lead that must approve refunds over the usual limit?")).toEqual(["super"]);
+  });
+});
+
 describe("totalCrashes", () => {
   it("counts crashes across lanes", () => {
     expect(totalCrashes(lanes)).toBe(3);

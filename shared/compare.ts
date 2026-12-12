@@ -69,7 +69,7 @@ const STOP = new Set(
     "the a an and or of to in on for with from by at as is are be was were do does did done i we you it its " +
     "this that these those what which who whom whose where when how why can could should would will shall may " +
     "might must have has had get got use used using need needs there their them they my our your me us any " +
-    "some into about than then so if not no yes one all just also only exactly"
+    "some into about than then so if not no yes one all just also only exactly exact specific"
   ).split(" "),
 );
 

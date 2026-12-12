@@ -1,3 +1,4 @@
+import { keywords, similar as sameAsk } from "../shared/compare.ts";
 import type { DummyId } from "../shared/dummies.ts";
 import type { Doc, DummyRunView } from "../shared/schema.ts";
 
@@ -79,25 +80,39 @@ function similar(a: Set<string>, b: Set<string>): boolean {
   return shared / (a.size + b.size - shared) >= 0.6;
 }
 
-/** Questions from every dummy's crashes, with near-duplicates merged. */
-export function mergeQuestions(lanes: DummyRunView[]): MergedQuestion[] {
-  const merged: (MergedQuestion & { key: Set<string> })[] = [];
+/**
+ * Questions from every dummy's crashes, with near-duplicates merged: the same words, or the same
+ * key words once the task's own words are left out ("refund" says nothing when the task is a
+ * refund). A question joins a group only if it matches every question already in it, so two
+ * different gaps that each resemble a third stay apart.
+ */
+export function mergeQuestions(lanes: DummyRunView[], task = ""): MergedQuestion[] {
+  const taskWords = keywords(task);
+  const keyOf = (q: string) => {
+    const all = keywords(q);
+    const own = new Set([...all].filter((w) => !taskWords.has(w) && !STOP.has(w)));
+    return own.size > 0 ? own : all;
+  };
+  const merged: (MergedQuestion & { members: { words: Set<string>; key: Set<string> }[] })[] = [];
   for (const lane of lanes) {
     for (const step of lane.report?.steps ?? []) {
       if (step.outcome !== "crash" || !step.question) continue;
-      const key = words(step.question);
-      const match = merged.find((m) => similar(m.key, key));
+      const me = { words: words(step.question), key: keyOf(step.question) };
+      const match = merged.find((m) =>
+        m.members.every((x) => similar(x.words, me.words) || sameAsk(x.key, me.key)),
+      );
       if (match) {
+        match.members.push(me);
         if (!match.dummies.includes(lane.dummy)) match.dummies.push(lane.dummy);
         if (!match.fix && step.fix) match.fix = step.fix;
       } else {
-        merged.push({ question: step.question, fix: step.fix, dummies: [lane.dummy], key });
+        merged.push({ question: step.question, fix: step.fix, dummies: [lane.dummy], members: [me] });
       }
     }
   }
   return merged
     .sort((a, b) => b.dummies.length - a.dummies.length)
-    .map(({ key: _key, ...rest }) => rest);
+    .map(({ members: _members, ...rest }) => rest);
 }
 
 export function mergeContradictions(lanes: DummyRunView[]) {

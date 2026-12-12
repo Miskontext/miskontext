@@ -6,3 +6,6 @@ dist/
 !.env.example
 *.log
 .DS_Store
+
+# Demo video, its script and recorder: kept locally, not in git
+docs/video/

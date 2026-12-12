@@ -401,7 +401,7 @@ function BeforeAfter({ run }: { run: RunView }) {
 }
 
 function CombinedReport({ run, onOpenRun }: { run: RunView; onOpenRun: (id: string) => void }) {
-  const questions = useMemo(() => mergeQuestions(run.dummies), [run.dummies]);
+  const questions = useMemo(() => mergeQuestions(run.dummies, run.task), [run.dummies, run.task]);
   const contradictions = useMemo(() => mergeContradictions(run.dummies), [run.dummies]);
   const unused = useMemo(() => unusedDocs(run.docs, run.dummies), [run.docs, run.dummies]);
   const sample = sampleFor(run.task, run.docs);

@@ -52,9 +52,10 @@ src/                     React UI (Vite)
   handoff.ts             carries task/docs/dummies/context into the wizard ("Edit and run again", "Test again")
   AuthDialog.tsx         sign in / sign up
   UserMenu.tsx           round account button: email, owner's AI spend, change password, sign out (page links on phones)
-  MyRunsScreen.tsx       run history: contexts (exact docs), each split into colored boxes, one per task; usage
+  MyRunsScreen.tsx       run history: one collapsible card per context with its branches (closed by default,
+                         remembered), colored boxes per task, tick two to compare; usage
   CompareScreen.tsx      every run in one box side by side: crashes per run, answer key across runs, recurring gaps
-  SetDiff.tsx            "Compare tasks" inside one context: the two tasks, crashes per dummy, docs
+  SetDiff.tsx            comparing two ticked tasks inside one context: the two tasks, crashes per dummy, docs
   diff.ts                small LCS diff (lines for docs, words for tasks)
   MyContextsScreen.tsx   saved contexts, branches under their original: a card opens one modal with doc tabs, its runs,
                          branches, rename, test again, branch, delete

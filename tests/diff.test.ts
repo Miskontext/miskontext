@@ -67,13 +67,12 @@ describe("Why different", () => {
     expect(headline({ task: "Fix a typo" }, { task: "Set up" }, docsDiff([], []))).toBe("Different task · same docs");
   });
 
-  it("picks boxes: one click with two boxes, a third pick replaces the oldest", async () => {
+  it("ticks tasks: a click toggles one, a third tick replaces the oldest", async () => {
     const { pick } = await import("../src/MyRunsScreen.tsx");
     const sets = (n: number) => Array.from({ length: n }, (_, i) => ({ key: `k${i}` })) as never;
-    expect(pick(sets(2), [], "k1")).toEqual(["k0", "k1"]);
-    expect(pick(sets(2), ["k0", "k1"], "k0")).toEqual([]);
-    expect(pick(sets(3), [], "k2")).toEqual(["k2"]);
-    expect(pick(sets(3), ["k2"], "k0")).toEqual(["k0", "k2"]);
+    expect(pick(sets(2), [], "k1")).toEqual(["k1"]);
+    expect(pick(sets(2), ["k1"], "k0")).toEqual(["k0", "k1"]);
+    expect(pick(sets(2), ["k0", "k1"], "k0")).toEqual(["k1"]);
     expect(pick(sets(3), ["k0", "k2"], "k1")).toEqual(["k1", "k2"]);
   });
 });

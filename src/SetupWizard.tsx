@@ -35,7 +35,7 @@ export interface Setup {
   task: string;
   docs: { name: string; content: string }[];
   dummies: string[];
-  /** The saved context the docs came from, so running updates it instead of saving a copy. */
+  /** The saved context the docs came from: unchanged docs reuse it, edited ones become its next version. */
   contextId: string | null;
   /** A name for a new saved context, e.g. the imported repo. */
   contextName: string | null;

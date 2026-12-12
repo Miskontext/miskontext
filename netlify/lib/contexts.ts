@@ -33,6 +33,20 @@ export function legacyDocsFingerprint(docs: Doc[]): string {
   return createHash("sha256").update(JSON.stringify(canonical)).digest("hex");
 }
 
+/** "Northwind" → "Northwind (v2)", or the next free version number. */
+export function versionName(base: string, existing: string[]): string {
+  const root = base.replace(/ \(v\d+\)$/, "").slice(0, 70);
+  const versions = existing.map((n) => (n === root ? 1 : Number(n.match(new RegExp(`^${escapeRe(root)} \\(v(\\d+)\\)$`))?.[1] ?? 0)));
+  return `${root} (v${Math.max(1, ...versions) + 1})`;
+}
+
+/** "Northwind" → "Northwind + team answers"; a rerun of that rerun becomes a new version of it. */
+export function answersName(parent: string, existing: string[]): string {
+  return parent.endsWith(" + team answers") ? versionName(parent, existing) : `${parent.slice(0, 64)} + team answers`;
+}
+
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
 /**
  * A readable name for a new context: the hint from the wizard (an imported repo,
  * a site, a zip) if there is one, else the README's or first doc's title, else

@@ -1,6 +1,6 @@
 import type { Config, Context } from "@netlify/functions";
-import { CreateRunSchema, MAX_CONTEXTS } from "../../shared/schema.ts";
-import { contextName, docsFingerprint, legacyDocsFingerprint } from "../lib/contexts.ts";
+import { CreateRunSchema, MAX_CONTEXTS, type Doc } from "../../shared/schema.ts";
+import { answersName, contextName, docsFingerprint, legacyDocsFingerprint, versionName } from "../lib/contexts.ts";
 import { getUser, isJsonRequest } from "../lib/auth.ts";
 import { LIMITS, cacheKey, claimHash, resolveDummy, visitorHash, type DummyConfig } from "../lib/config.ts";
 import { MODELS, OWNER_ONLY_THINKING } from "../../shared/dummies.ts";
@@ -11,9 +11,10 @@ import {
   publicCostToday,
   runExists,
   runsToday,
-  getOwnRunContextId,
+  getContextName,
+  getOwnRunContextName,
+  listContextNames,
   saveContextForRun,
-  touchContext,
   saveSettings,
 } from "../lib/db.ts";
 import { startWorker } from "../lib/worker.ts";
@@ -88,22 +89,17 @@ async function handle(req: Request, context: Context): Promise<Response> {
 
   const id = crypto.randomUUID().replace(/-/g, "").slice(0, 12);
   // Signed in: keep these docs as a saved context (skipped once the account has the maximum).
-  // A rerun with answers joins its original's context and leaves that context's
-  // docs as they were, so the original docs still match it next time. (Starting
-  // from the rerun with "Edit and run again" passes contextId and updates it.)
-  const parentContext = !contextId && user && parentRunId ? await getOwnRunContextId(parentRunId, user.id) : null;
-  if (parentContext) await touchContext(parentContext);
+  // Different docs are a different context: the same docs reuse one; otherwise a new one is
+  // named after where the docs came from ("Northwind + team answers", "Northwind (v2)").
   const savedContextId = !user
     ? null
-    : (parentContext ??
-      (await saveContextForRun(user.id, docs, {
-        contextId,
-        name: contextName(docs, nameHint),
+    : await saveContextForRun(user.id, docs, {
+        name: await newContextName(user.id, docs, { contextId, parentRunId, nameHint }),
         fingerprint: docsFingerprint(docs),
         legacyFingerprint: legacyDocsFingerprint(docs),
         newId: crypto.randomUUID().replace(/-/g, "").slice(0, 12),
         max: MAX_CONTEXTS,
-      })));
+      });
   const { queued } = await createRun({
     id,
     task,
@@ -129,3 +125,16 @@ export const config: Config = {
   // A burst guard on top of the daily limits above.
   rateLimit: { windowLimit: 6, windowSize: 60, aggregateBy: ["ip", "domain"] },
 };
+
+/** A name for a new context, from the context the docs were opened from or the run they rerun. */
+async function newContextName(
+  userId: string,
+  docs: Doc[],
+  from: { contextId?: string | null; parentRunId?: string | null; nameHint?: string | null },
+): Promise<string> {
+  const parent = from.parentRunId ? await getOwnRunContextName(from.parentRunId, userId) : null;
+  const opened = !parent && from.contextId ? await getContextName(userId, from.contextId) : null;
+  if (!parent && !opened) return contextName(docs, from.nameHint);
+  const existing = await listContextNames(userId);
+  return parent ? answersName(parent, existing) : versionName(opened!, existing);
+}

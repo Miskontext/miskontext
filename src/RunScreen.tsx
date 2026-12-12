@@ -93,10 +93,10 @@ export function RunScreen({
           {sameRuns !== null && sameRuns > 1 && (
             <button
               className="ghost small"
-              title="Every run of this task on these same docs, side by side"
+              title="Every run of this task on these docs, side by side"
               onClick={() => onCompare(id)}
             >
-              Compare all {sameRuns} runs
+              Review all {sameRuns} runs
             </button>
           )}
           <button

@@ -540,15 +540,6 @@ select {
 .run-group-title { margin: 0; font-size: 1.05rem; }
 .run-group-more { justify-self: start; }
 
-/* ---------- My runs: Compare all ---------- */
-.run-li { position: relative; }
-.run-li:has(.run-compare) .run-item { padding-right: 150px; }
-.run-compare { position: absolute; top: 10px; right: 12px; }
-@media (max-width: 560px) {
-  .run-li:has(.run-compare) .run-item { padding-right: 14px; padding-bottom: 48px; }
-  .run-compare { top: auto; bottom: 10px; right: 12px; }
-}
-
 /* ---------- Compare page ---------- */
 .compare header { display: grid; gap: 4px; }
 .compare header .link { justify-self: start; margin: 0 0 6px; }
@@ -586,3 +577,73 @@ select {
   .gap-question { grid-area: q; }
   .gap-variants { grid-area: more; }
 }
+
+/* ---------- My runs: same task-and-docs sets ---------- */
+.run-id { font-size: 0.8rem; color: var(--muted); }
+.cmp-run-id { display: block; font-weight: 400; }
+
+/* ---------- My runs: boxes of the same task and docs ---------- */
+.run-group-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.run-sets { display: grid; gap: 12px; }
+.run-set {
+  border: 1.5px solid var(--line); border-left: 6px solid var(--set); border-radius: 12px;
+  background: var(--surface); padding: 12px 14px; display: grid; gap: 10px; min-width: 0;
+}
+.run-set-head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: start; }
+.run-set-title { display: grid; gap: 2px; min-width: 0; }
+.run-set-title p { margin: 0; }
+.run-set-task { font-weight: 800; }
+.set-runs { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.set-run {
+  all: unset; box-sizing: border-box; cursor: pointer; width: 100%; display: flex; flex-wrap: wrap; align-items: center;
+  gap: 4px 14px; padding: 7px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--paper);
+  font-size: 0.85rem; color: var(--muted);
+}
+.set-run:hover, .set-run:focus-visible { border-color: var(--ink); color: var(--ink); }
+.set-run:focus-visible { outline: 3px solid var(--hazard); }
+.set-run .run-id { color: var(--ink); }
+.set-run-lanes { display: flex; gap: 10px; }
+.set-run-go { margin-left: auto; }
+.set-more { justify-self: start; margin: 0; }
+@media (max-width: 560px) {
+  .run-set-head { grid-template-columns: auto minmax(0, 1fr); }
+  .run-set-compare { grid-column: 1 / -1; justify-self: start; }
+}
+
+/* ---------- Comparing two tasks of one group ---------- */
+.set-swatch { display: inline-block; width: 0.8em; height: 0.8em; border-radius: 3px; background: var(--set); flex: none; }
+.run-set-head .set-swatch { width: 14px; height: 14px; margin-top: 4px; }
+.set-tag { display: inline-flex; align-items: center; gap: 6px; font-weight: 700; }
+.set-pick {
+  all: unset; cursor: pointer; box-sizing: border-box; width: 22px; height: 22px; margin-top: 1px; border-radius: 6px;
+  border: 2px solid var(--set); display: grid; place-items: center; font-weight: 800; color: #fff; font-size: 0.85rem;
+}
+.set-pick.is-on { background: var(--set); }
+.set-pick:focus-visible { outline: 3px solid var(--hazard); outline-offset: 2px; }
+.compare-hint { display: flex; align-items: center; gap: 10px; }
+.compare-hint .link { margin: 0; }
+.diff-panel {
+  display: grid; gap: 12px; min-width: 0; border: 2px solid var(--ink); border-radius: 12px; background: var(--surface);
+  padding: 14px 16px; box-shadow: 4px 4px 0 var(--hazard);
+}
+.diff-panel-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.diff-panel-head h3 { margin: 0; font-size: 1.05rem; }
+.diff-section { display: grid; gap: 6px; min-width: 0; }
+.diff-section h4 { margin: 0; font-size: 0.95rem; }
+.diff-section > p, .diff-panel > p { margin: 0; }
+.diff-tasks { display: grid; gap: 6px; }
+.diff-words { line-height: 1.7; }
+.diff-words ins { background: var(--ok-soft); color: var(--ok); text-decoration: none; padding: 1px 3px; border-radius: 4px; }
+.diff-words del, .diff-key del { color: var(--crash); }
+.diff-key ins { background: var(--ok-soft); color: var(--ok); text-decoration: none; padding: 0 3px; border-radius: 4px; }
+.diff-docs { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.diff-docs summary { cursor: pointer; }
+.diff-view { margin-top: 6px; padding: 8px 0; }
+.diff-line { display: block; padding: 0 12px 0 0; }
+.diff-line.is-del, .diff-line.is-add { background: color-mix(in srgb, var(--set) 14%, transparent); }
+.diff-side { display: inline-flex; justify-content: center; width: 2em; }
+.diff-skip { color: var(--muted); font-style: italic; padding-left: 2em; }
+.diff-results td.is-better { color: var(--ok); }
+.diff-results { width: auto; min-width: 60%; }
+.diff-results thead th { white-space: normal; }
+.run-group-docs { margin: -4px 0 0; }

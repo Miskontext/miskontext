@@ -48,7 +48,7 @@ export function CompareScreen({
         <button className="link small" onClick={onBack}>
           ← My runs
         </button>
-        <h1 className="page-title">Compare {plural(runs.length, "run")}</h1>
+        <h1 className="page-title">{plural(runs.length, "run")} of the same task</h1>
         <p className="compare-task">{view.task}</p>
         <p className="muted small">
           {view.docs.map((d) => d.name).join(", ")} ·{" "}
@@ -84,6 +84,7 @@ export function CompareScreen({
                     <button className="link small" onClick={() => onOpenRun(r.id)} title={`Open run #${r.id}`}>
                       {when(r.createdAt)}
                     </button>
+                    <span className="mono run-id cmp-run-id">#{r.id}</span>
                   </th>
                   {lanes.map((l) => (
                     <Cell key={l.key} run={r} lane={l} crashes={l.crashes[i] ?? null} />

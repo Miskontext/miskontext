@@ -3,7 +3,6 @@ import { keywords, normTask, recurringGaps, similar, summarizeLanes } from "../s
 import type { CompareLane, CompareRun } from "../shared/schema.ts";
 import { compareKey, docsFingerprint } from "../netlify/lib/contexts.ts";
 import { verdict } from "../src/CompareScreen.tsx";
-import { firstOfSet } from "../src/MyRunsScreen.tsx";
 
 const lane = (dummy: string, model: string, crashes: number | null, questions: string[] = [], reused = false): CompareLane => ({
   dummy,
@@ -32,10 +31,6 @@ describe("compare: matching runs", () => {
     expect(compareKey(docsFingerprint(docs), "Fix two typos")).not.toBe(compareKey(docsFingerprint(docs), "Fix a typo"));
   });
 
-  it("puts the Compare button on the newest run of each set only", () => {
-    const r = (id: string, compareKey: string) => ({ id, compareKey }) as never;
-    expect(firstOfSet([r("1", "a"), r("2", "b"), r("3", "a")]).map((x) => x.first)).toEqual([true, true, false]);
-  });
 });
 
 describe("compare: lanes", () => {
@@ -83,5 +78,31 @@ describe("compare: recurring gaps", () => {
     expect(verdict(stuck, summarizeLanes(stuck), recurringGaps(stuck))).toBe(
       "No lane got through in any of the 2 runs. 1 gap came up in every run: those are real holes in the docs, not a model having a bad day. Fix them first.",
     );
+  });
+});
+
+describe("My runs: boxes", () => {
+  it("splits each context into boxes of the same task and docs, colored per group", async () => {
+    const { groupRuns, SET_COLORS } = await import("../src/MyRunsScreen.tsx");
+    const r = (id: string, contextId: string, compareKey: string) =>
+      ({ id, contextId, contextName: contextId, compareKey, task: `task ${compareKey}`, docNames: [] }) as never;
+    const groups = groupRuns([r("1", "c1", "x"), r("2", "c2", "z"), r("3", "c1", "y"), r("4", "c1", "x")]);
+    expect(groups.map((g) => g.sets.map((s) => s.runs.map((x) => x.id).join("")))).toEqual([["14", "3"], ["2"]]);
+    // Colors only need to tell boxes apart within a group, so each group starts again.
+    expect(groups.map((g) => g.sets.map((s) => s.color))).toEqual([[SET_COLORS[0], SET_COLORS[1]], [SET_COLORS[0]]]);
+  });
+});
+
+describe("naming new contexts", () => {
+  it("names a rerun with answers after its original, and edits as versions", async () => {
+    const { answersName, versionName } = await import("../netlify/lib/contexts.ts");
+    expect(answersName("Northwind", ["Northwind"])).toBe("Northwind + team answers");
+    // A rerun of that rerun is a new version of it, not "+ team answers + team answers".
+    expect(answersName("Northwind + team answers", ["Northwind", "Northwind + team answers"])).toBe("Northwind + team answers (v2)");
+    expect(versionName("Lantern", ["Lantern"])).toBe("Lantern (v2)");
+    expect(versionName("Lantern (v2)", ["Lantern", "Lantern (v2)"])).toBe("Lantern (v3)");
+    expect(versionName("Lantern", ["Lantern", "Lantern (v2)", "Lantern (v5)"])).toBe("Lantern (v6)");
+    // Names with regex characters still work.
+    expect(versionName("C++ (beta) docs", ["C++ (beta) docs"])).toBe("C++ (beta) docs (v2)");
   });
 });

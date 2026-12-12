@@ -469,7 +469,7 @@ export async function claimRuns(
 export async function saveContextForRun(
   userId: string,
   docs: Doc[],
-  opts: { contextId?: string | null; name: string; fingerprint: string; legacyFingerprint: string; newId: string; max: number },
+  opts: { name: string; fingerprint: string; legacyFingerprint: string; newId: string; max: number },
 ): Promise<string | null> {
   // Same docs: reuse that context. Contexts saved before whitespace was ignored
   // match by their old fingerprint and move to the new one.
@@ -486,13 +486,7 @@ export async function saveContextForRun(
     return same.id;
   }
 
-  if (opts.contextId) {
-    const [updated] = await db.sql<{ id: string }>`
-      UPDATE contexts SET docs = ${JSON.stringify(docs)}::jsonb, fingerprint = ${opts.fingerprint}, last_used_at = NOW()
-      WHERE id = ${opts.contextId} AND user_id = ${userId} RETURNING id`;
-    if (updated) return updated.id;
-  }
-
+  // Different docs are a different context: a saved context's docs never change.
   const [count] = await db.sql<{ n: string }>`SELECT COUNT(*) AS n FROM contexts WHERE user_id = ${userId}`;
   if (Number(count?.n ?? 0) >= opts.max) return null;
   const [row] = await db.sql<{ id: string }>`
@@ -504,15 +498,23 @@ export async function saveContextForRun(
 }
 
 /** The context of a run, if it belongs to this user: reruns join their original's context. */
-export async function getOwnRunContextId(runId: string, userId: string): Promise<string | null> {
-  const [row] = await db.sql<{ context_id: string | null }>`
-    SELECT r.context_id FROM runs r JOIN contexts c ON c.id = r.context_id
-    WHERE r.id = ${runId} AND c.user_id = ${userId}`;
-  return row?.context_id ?? null;
+/** Names of the user's saved contexts, for naming a new version. */
+export async function listContextNames(userId: string): Promise<string[]> {
+  const rows = await db.sql<{ name: string }>`SELECT name FROM contexts WHERE user_id = ${userId}`;
+  return rows.map((r) => r.name);
 }
 
-export async function touchContext(id: string) {
-  await db.sql`UPDATE contexts SET last_used_at = NOW() WHERE id = ${id}`;
+export async function getContextName(userId: string, id: string): Promise<string | null> {
+  const [row] = await db.sql<{ name: string }>`SELECT name FROM contexts WHERE id = ${id} AND user_id = ${userId}`;
+  return row?.name ?? null;
+}
+
+/** The name of the saved context one of the user's runs belongs to. */
+export async function getOwnRunContextName(runId: string, userId: string): Promise<string | null> {
+  const [row] = await db.sql<{ name: string }>`
+    SELECT c.name FROM runs r JOIN contexts c ON c.id = r.context_id
+    WHERE r.id = ${runId} AND c.user_id = ${userId}`;
+  return row?.name ?? null;
 }
 
 export async function setRunContext(runId: string, contextId: string) {

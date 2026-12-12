@@ -38,6 +38,10 @@ export function HomeScreen({
         dummies: handoff.dummies,
         contextId: handoff.contextId ?? null,
         contextName: handoff.contextName ?? null,
+        baseDocs: handoff.contextId ? handoff.docs : null,
+        branchOf: handoff.branch?.of ?? (handoff.contextId ? (handoff.contextName ?? null) : null),
+        branching: !!handoff.branch,
+        branchName: handoff.branch?.name ?? "",
       });
       setNote(handoff.note ?? null);
       setWizardOpen(true);

@@ -46,7 +46,8 @@ export function MyRunsScreen({
         </p>
         {groups.length > 0 && (
           <p className="muted small">
-            Runs are grouped by context (the exact docs). Inside, each colored box is one task on those docs.
+            Runs are grouped by context (the exact docs), with branches under the context they were copied from. Inside,
+            each colored box is one task on those docs.
           </p>
         )}
       </header>
@@ -64,10 +65,16 @@ export function MyRunsScreen({
             const togglePick = (key: string) =>
               setComparing((c) => ({ group: g.key, picked: pick(g.sets, c?.group === g.key ? c.picked : [], key) }));
             return (
-            <section key={g.key} className="run-group" aria-label={g.name}>
+            <section
+              key={g.key}
+              className={`run-group ${g.parentId ? "is-branch" : ""}`}
+              aria-label={g.parentId ? `${g.name}, branch of ${g.parentName}` : g.name}
+            >
               <div className="run-group-head">
                 <h2 className="run-group-title">
+                  {g.parentId && <span aria-hidden="true">⑂ </span>}
                   {g.name}
+                  {g.parentId && <span className="muted small context-branch-of"> · branch of {g.parentName}</span>}
                   <span className="muted small">
                     {" "}
                     · {g.runs.length} {g.runs.length === 1 ? "run" : "runs"}
@@ -176,17 +183,40 @@ export function MyRunsScreen({
   );
 }
 
-/** Runs grouped by saved context, newest group first; runs without one go last. */
-export function groupByContext(runs: RunSummary[]): { key: string; name: string; runs: RunSummary[] }[] {
-  const groups = new Map<string, { key: string; name: string; runs: RunSummary[] }>();
+interface ContextGroup {
+  key: string;
+  name: string;
+  /** Set on a branch: the context it was copied from. */
+  parentId: string | null;
+  parentName: string | null;
+  runs: RunSummary[];
+}
+
+/**
+ * Runs grouped by saved context, newest group first, each original followed by its branches;
+ * runs without a context go last.
+ */
+export function groupByContext(runs: RunSummary[]): ContextGroup[] {
+  const groups = new Map<string, ContextGroup>();
   for (const r of runs) {
     const key = r.contextId ?? "none";
-    const group = groups.get(key) ?? { key, name: r.contextName ?? "Not saved as a context", runs: [] };
+    const group = groups.get(key) ?? {
+      key,
+      name: r.contextName ?? "Not saved as a context",
+      parentId: r.contextParentId ?? null,
+      parentName: r.contextParentName ?? null,
+      runs: [],
+    };
     group.runs.push(r);
     groups.set(key, group);
   }
   const list = [...groups.values()];
-  return [...list.filter((g) => g.key !== "none"), ...list.filter((g) => g.key === "none")];
+  const saved = list.filter((g) => g.key !== "none");
+  // A family (an original and its branches) is as recent as its newest run.
+  const rootOf = (g: ContextGroup) => (g.parentId && groups.has(g.parentId) ? g.parentId : g.key);
+  const roots = [...new Set(saved.map(rootOf))];
+  const nested = roots.flatMap((r) => [groups.get(r)!, ...saved.filter((b) => b.key !== r && rootOf(b) === r)]);
+  return [...nested, ...list.filter((g) => g.key === "none")];
 }
 
 /** Colors for the boxes of one group: distinct hues that read on the light and dark themes. */

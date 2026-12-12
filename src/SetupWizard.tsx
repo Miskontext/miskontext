@@ -13,7 +13,7 @@ import {
   modelName,
   type DummyId,
 } from "../shared/dummies.ts";
-import { MAX_CONTEXTS, type ContextSummary, type Doc, type MeView } from "../shared/schema.ts";
+import { MAX_CONTEXTS, fullContextName, type ContextSummary, type Doc, type MeView } from "../shared/schema.ts";
 import { createRun, fetchContext, fetchContexts, importLink } from "./api.ts";
 import { MAX_DOC_CHARS, MAX_DOCS, readDocFiles } from "./files.ts";
 import { suggestTasks } from "./suggest.ts";
@@ -35,10 +35,28 @@ export interface Setup {
   task: string;
   docs: { name: string; content: string }[];
   dummies: string[];
-  /** The saved context the docs came from: unchanged docs reuse it, edited ones become its next version. */
+  /** The saved context the docs came from: unchanged docs reuse it, edited ones become a branch of it. */
   contextId: string | null;
   /** A name for a new saved context, e.g. the imported repo. */
   contextName: string | null;
+  /** The docs as that context saved them, to tell when they've been changed. */
+  baseDocs: Doc[] | null;
+  /** The original a branch goes under (the context itself, or the one it's a branch of). */
+  branchOf: string | null;
+  /** Opened with "Branch", so the branch note shows before anything changes. */
+  branching: boolean;
+  branchName: string;
+}
+
+const squash = (t: string) => t.replace(/\r\n?/g, "\n").replace(/[ \t]+$/gm, "").replace(/\n{3,}/g, "\n\n").trim();
+const byName = (a: Doc, b: Doc) => a.name.trim().localeCompare(b.name.trim());
+
+/** The docs differ from the saved ones (whitespace aside, as the server compares them). */
+export function docsChanged(docs: Doc[], base: Doc[] | null): boolean {
+  if (!base) return false;
+  if (docs.length !== base.length) return true;
+  const [a, b] = [[...docs].sort(byName), [...base].sort(byName)];
+  return a.some((d, i) => d.name.trim() !== b[i]!.name.trim() || squash(d.content) !== squash(b[i]!.content));
 }
 
 export const emptySetup = (dummies: string[] = [...LEVEL_IDS]): Setup => ({
@@ -47,6 +65,10 @@ export const emptySetup = (dummies: string[] = [...LEVEL_IDS]): Setup => ({
   dummies,
   contextId: null,
   contextName: null,
+  baseDocs: null,
+  branchOf: null,
+  branching: false,
+  branchName: "",
 });
 
 const hasContent = (s: Setup) => s.task.trim().length > 0 || s.docs.length > 0;
@@ -162,7 +184,8 @@ export function SetupWizard({
       const start = initial ?? emptySetup(defaultDummies(startMode));
       setModeState(startMode);
       setSetupState({ ...start, dummies: start.dummies.length ? start.dummies : defaultDummies(startMode) });
-      setStep(initial?.docs.length ? 1 : 0);
+      // A branch starts on the docs, to change them; anything else with docs goes to the task.
+      setStep(initial?.docs.length && !initial.branching ? 1 : 0);
       setTried(false);
       setError(null);
       setBusy(false);
@@ -240,6 +263,7 @@ export function SetupWizard({
         docs: filled,
         dummies: picked,
         contextId: setup.contextId ?? undefined,
+        branchName: docsChanged(setup.docs, setup.baseDocs) ? setup.branchName.trim() || undefined : undefined,
         contextName: setup.contextName ?? undefined,
       });
       onStarted(id);
@@ -398,6 +422,47 @@ function TaskStep({
   );
 }
 
+/**
+ * Says where edited docs go: a branch of the context they came from, which stays as it is.
+ * Shows once the docs change, or from the start when opened with "Branch".
+ */
+function BranchNote({ setup, setSetup }: { setup: Setup; setSetup: SetSetup }) {
+  const changed = docsChanged(setup.docs, setup.baseDocs);
+  if (!setup.contextId || !setup.branchOf || !(changed || setup.branching)) return null;
+  const of = setup.branchOf;
+  return (
+    <section className="branch-note" aria-label={`Branch of ${of}`}>
+      <p className="branch-note-title">
+        <span aria-hidden="true">⑂</span> New branch of {of}
+      </p>
+      <p className="small">
+        {changed
+          ? `Your changes are saved as a branch when you run the test. ${of} itself stays as it is.`
+          : `Change, add or remove docs below: they're a copy. ${of} itself stays as it is.`}
+      </p>
+      <label className="branch-name">
+        <span className="small">Branch name</span>
+        <input
+          value={setup.branchName}
+          maxLength={60}
+          placeholder="e.g. clearer refund steps"
+          onChange={(e) => setSetup((s) => ({ ...s, branchName: e.target.value }))}
+        />
+      </label>
+      {!changed && <p className="muted small">Nothing changed yet, so a run now would count for {of}.</p>}
+      {changed && setup.baseDocs && (
+        <button
+          type="button"
+          className="link small"
+          onClick={() => setSetup((s) => ({ ...s, docs: s.baseDocs ?? s.docs, branching: false }))}
+        >
+          Undo my changes and use {of} as it is
+        </button>
+      )}
+    </section>
+  );
+}
+
 function DocsStep({
   setup,
   setSetup,
@@ -434,7 +499,16 @@ function DocsStep({
     setLoadingContext(c.id);
     try {
       const full = await fetchContext(c.id);
-      setSetup((s) => ({ ...s, docs: full.docs, contextId: full.id, contextName: full.name }));
+      setSetup((s) => ({
+        ...s,
+        docs: full.docs,
+        contextId: full.id,
+        contextName: full.name,
+        baseDocs: full.docs,
+        branchOf: full.parentName ?? full.name,
+        branching: false,
+        branchName: "",
+      }));
       setMsg({ ok: true, text: `Loaded \"${full.name}\" (${full.docs.length} ${full.docs.length === 1 ? "doc" : "docs"}).` });
     } catch (err) {
       setMsg({ ok: false, text: err instanceof Error ? err.message : "Couldn't load that context." });
@@ -520,7 +594,7 @@ function DocsStep({
     // Removing every doc starts a fresh context.
     setSetup((s) => {
       const rest = s.docs.filter((_, j) => j !== i);
-      return rest.length > 0 ? { ...s, docs: rest } : { ...s, docs: rest, contextId: null, contextName: null };
+      return rest.length > 0 ? { ...s, docs: rest } : { ...emptySetup(s.dummies), task: s.task };
     });
     setOpenDoc((o) => (o === i ? null : o !== null && o > i ? o - 1 : o));
   };
@@ -543,6 +617,8 @@ function DocsStep({
         void addFiles(e.dataTransfer.files);
       }}
     >
+      {signedIn && <BranchNote setup={setup} setSetup={setSetup} />}
+
       {signedIn && contexts && contexts.length > 0 && (
         <details className="saved-contexts" open={docs.length === 0}>
           <summary>Use a saved context ({contexts.length})</summary>
@@ -555,7 +631,7 @@ function DocsStep({
                   disabled={loadingContext !== null}
                   onClick={() => void loadContext(c)}
                 >
-                  <span className="saved-context-name">{c.name}</span>
+                  <span className="saved-context-name">{fullContextName(c)}</span>
                   <span className="saved-context-meta">
                     {loadingContext === c.id
                       ? "Loading…"

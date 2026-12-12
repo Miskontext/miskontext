@@ -12,6 +12,8 @@ export interface SetupDraft {
   /** The saved context the docs belong to, if any. */
   contextId?: string | null;
   contextName?: string | null;
+  /** Opened with "Branch": edits go to a new branch of this original, with this name. */
+  branch?: { of: string; name: string };
   /** Shown at the top of the wizard, e.g. "Loaded from run #…". */
   note?: string;
 }

@@ -1,6 +1,6 @@
 import type { Config, Context } from "@netlify/functions";
 import { CreateRunSchema, MAX_CONTEXTS, type Doc } from "../../shared/schema.ts";
-import { answersName, contextName, docsFingerprint, legacyDocsFingerprint, versionName } from "../lib/contexts.ts";
+import { ANSWERS_BRANCH, contextName, docsFingerprint, legacyDocsFingerprint, nextEditName, uniqueName } from "../lib/contexts.ts";
 import { getUser, isJsonRequest } from "../lib/auth.ts";
 import { LIMITS, cacheKey, claimHash, resolveDummy, visitorHash, type DummyConfig } from "../lib/config.ts";
 import { MODELS, OWNER_ONLY_THINKING } from "../../shared/dummies.ts";
@@ -11,9 +11,8 @@ import {
   publicCostToday,
   runExists,
   runsToday,
-  getContextName,
-  getOwnRunContextName,
-  listContextNames,
+  branchRoot,
+  listBranchNames,
   saveContextForRun,
   saveSettings,
 } from "../lib/db.ts";
@@ -38,7 +37,7 @@ async function handle(req: Request, context: Context): Promise<Response> {
   if (!isJsonRequest(req)) return json({ error: "Send JSON." }, 415);
   const parsed = CreateRunSchema.safeParse(await req.json().catch(() => undefined));
   if (!parsed.success) return json({ error: "Invalid input", issues: parsed.error.issues }, 400);
-  const { task, docs, dummies, parentRunId, browserToken, contextId, contextName: nameHint } = parsed.data;
+  const { task, docs, dummies, parentRunId, browserToken, contextId, branchName, contextName: nameHint } = parsed.data;
 
   const user = await getUser(req);
   const isOwner = user?.role === "owner";
@@ -89,12 +88,12 @@ async function handle(req: Request, context: Context): Promise<Response> {
 
   const id = crypto.randomUUID().replace(/-/g, "").slice(0, 12);
   // Signed in: keep these docs as a saved context (skipped once the account has the maximum).
-  // Different docs are a different context: the same docs reuse one; otherwise a new one is
-  // named after where the docs came from ("Northwind + team answers", "Northwind (v2)").
+  // Different docs are a different context: the same docs reuse one. Docs edited from a saved
+  // context, or rerun with answers, become a branch of it; anything else a new context.
   const savedContextId = !user
     ? null
     : await saveContextForRun(user.id, docs, {
-        name: await newContextName(user.id, docs, { contextId, parentRunId, nameHint }),
+        ...(await placeNewContext(user.id, docs, { contextId, parentRunId, branchName, nameHint })),
         fingerprint: docsFingerprint(docs),
         legacyFingerprint: legacyDocsFingerprint(docs),
         newId: crypto.randomUUID().replace(/-/g, "").slice(0, 12),
@@ -126,15 +125,20 @@ export const config: Config = {
   rateLimit: { windowLimit: 6, windowSize: 60, aggregateBy: ["ip", "domain"] },
 };
 
-/** A name for a new context, from the context the docs were opened from or the run they rerun. */
-async function newContextName(
+/**
+ * Where new docs go if they aren't saved yet: a rerun with answers becomes the "with team
+ * answers" branch of the original's context, docs opened from a context a branch of it
+ * (named by the user, else "Edit N"), anything else a new context named from the docs.
+ */
+async function placeNewContext(
   userId: string,
   docs: Doc[],
-  from: { contextId?: string | null; parentRunId?: string | null; nameHint?: string | null },
-): Promise<string> {
-  const parent = from.parentRunId ? await getOwnRunContextName(from.parentRunId, userId) : null;
-  const opened = !parent && from.contextId ? await getContextName(userId, from.contextId) : null;
-  if (!parent && !opened) return contextName(docs, from.nameHint);
-  const existing = await listContextNames(userId);
-  return parent ? answersName(parent, existing) : versionName(opened!, existing);
+  from: { contextId?: string; parentRunId?: string; branchName?: string; nameHint?: string },
+): Promise<{ name: string; parentId: string | null }> {
+  const rerunOf = from.parentRunId ? await branchRoot(userId, { runId: from.parentRunId }) : null;
+  const parentId = rerunOf ?? (from.contextId ? await branchRoot(userId, { contextId: from.contextId }) : null);
+  if (!parentId) return { name: contextName(docs, from.nameHint), parentId: null };
+  const taken = await listBranchNames(userId, parentId);
+  const wanted = rerunOf ? ANSWERS_BRANCH : from.branchName?.trim() || nextEditName(taken);
+  return { name: uniqueName(wanted, taken), parentId };
 }

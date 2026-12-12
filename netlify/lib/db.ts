@@ -310,11 +310,21 @@ export async function userUsageSince(userId: string, since: Date): Promise<{ run
 // ---------- Accounts ----------
 
 export async function listUserRuns(userId: string, limit = 60): Promise<RunSummary[]> {
-  const runs = await db.sql<RunRow & { doc_names: string[] | null; context_name: string | null; docs_hash: string }>`
+  const runs = await db.sql<
+    RunRow & {
+      doc_names: string[] | null;
+      context_name: string | null;
+      context_parent_id: string | null;
+      context_parent_name: string | null;
+      docs_hash: string;
+    }
+  >`
     SELECT r.id, r.task, r.created_at, r.parent_run_id, c.id AS context_id, c.name AS context_name,
+      p.id AS context_parent_id, p.name AS context_parent_name,
       md5(r.docs::text) AS docs_hash,
       (SELECT array_agg(d->>'name') FROM jsonb_array_elements(r.docs) d) AS doc_names
     FROM runs r LEFT JOIN contexts c ON c.id = r.context_id AND c.user_id = ${userId}
+      LEFT JOIN contexts p ON p.id = c.parent_id
     WHERE r.user_id = ${userId} ORDER BY r.created_at DESC LIMIT ${limit}`;
   if (runs.length === 0) return [];
   const ids = runs.map((r) => r.id);
@@ -329,6 +339,8 @@ export async function listUserRuns(userId: string, limit = 60): Promise<RunSumma
     docNames: r.doc_names ?? [],
     contextId: r.context_id ?? null,
     contextName: r.context_name ?? null,
+    contextParentId: r.context_parent_id ?? null,
+    contextParentName: r.context_parent_name ?? null,
     compareKey: compareKey(fingerprints.get(r.docs_hash) ?? r.docs_hash, r.task),
     dummies: dummies
       .filter((d) => d.run_id === r.id)
@@ -463,13 +475,20 @@ export async function claimRuns(
 
 /**
  * Saves the docs of a signed-in user's run as a context and returns its id:
- * identical docs reuse their context, docs that came from a saved context update
- * it, and anything else becomes a new one (null once the user has MAX_CONTEXTS).
+ * identical docs reuse their context, anything else becomes a new one, a branch
+ * when parentId is set (null once the user has MAX_CONTEXTS).
  */
 export async function saveContextForRun(
   userId: string,
   docs: Doc[],
-  opts: { name: string; fingerprint: string; legacyFingerprint: string; newId: string; max: number },
+  opts: {
+    name: string;
+    parentId?: string | null;
+    fingerprint: string;
+    legacyFingerprint: string;
+    newId: string;
+    max: number;
+  },
 ): Promise<string | null> {
   // Same docs: reuse that context. Contexts saved before whitespace was ignored
   // match by their old fingerprint and move to the new one.
@@ -490,31 +509,34 @@ export async function saveContextForRun(
   const [count] = await db.sql<{ n: string }>`SELECT COUNT(*) AS n FROM contexts WHERE user_id = ${userId}`;
   if (Number(count?.n ?? 0) >= opts.max) return null;
   const [row] = await db.sql<{ id: string }>`
-    INSERT INTO contexts (id, user_id, name, docs, fingerprint)
-    VALUES (${opts.newId}, ${userId}, ${opts.name}, ${JSON.stringify(docs)}::jsonb, ${opts.fingerprint})
+    INSERT INTO contexts (id, user_id, name, docs, fingerprint, parent_id)
+    VALUES (${opts.newId}, ${userId}, ${opts.name}, ${JSON.stringify(docs)}::jsonb, ${opts.fingerprint}, ${opts.parentId ?? null})
     ON CONFLICT (user_id, fingerprint) DO UPDATE SET last_used_at = NOW()
     RETURNING id`;
   return row?.id ?? null;
 }
 
-/** The context of a run, if it belongs to this user: reruns join their original's context. */
-/** Names of the user's saved contexts, for naming a new version. */
-export async function listContextNames(userId: string): Promise<string[]> {
-  const rows = await db.sql<{ name: string }>`SELECT name FROM contexts WHERE user_id = ${userId}`;
+/**
+ * The original a new branch goes under: the given context, or the original it is itself a
+ * branch of (branches sit one level deep). From a context id, or from a run's context.
+ * Null if it isn't this user's.
+ */
+export async function branchRoot(userId: string, from: { contextId?: string | null; runId?: string | null }) {
+  const [row] = from.runId
+    ? await db.sql<{ id: string }>`
+        SELECT COALESCE(c.parent_id, c.id) AS id FROM runs r JOIN contexts c ON c.id = r.context_id
+        WHERE r.id = ${from.runId} AND c.user_id = ${userId}`
+    : from.contextId
+      ? await db.sql<{ id: string }>`
+          SELECT COALESCE(parent_id, id) AS id FROM contexts WHERE id = ${from.contextId} AND user_id = ${userId}`
+      : [];
+  return row?.id ?? null;
+}
+
+/** Names of the branches of one context, for naming a new one. */
+export async function listBranchNames(userId: string, parentId: string): Promise<string[]> {
+  const rows = await db.sql<{ name: string }>`SELECT name FROM contexts WHERE user_id = ${userId} AND parent_id = ${parentId}`;
   return rows.map((r) => r.name);
-}
-
-export async function getContextName(userId: string, id: string): Promise<string | null> {
-  const [row] = await db.sql<{ name: string }>`SELECT name FROM contexts WHERE id = ${id} AND user_id = ${userId}`;
-  return row?.name ?? null;
-}
-
-/** The name of the saved context one of the user's runs belongs to. */
-export async function getOwnRunContextName(runId: string, userId: string): Promise<string | null> {
-  const [row] = await db.sql<{ name: string }>`
-    SELECT c.name FROM runs r JOIN contexts c ON c.id = r.context_id
-    WHERE r.id = ${runId} AND c.user_id = ${userId}`;
-  return row?.name ?? null;
 }
 
 export async function setRunContext(runId: string, contextId: string) {
@@ -524,6 +546,8 @@ export async function setRunContext(runId: string, contextId: string) {
 type ContextRow = {
   id: string;
   name: string;
+  parent_id: string | null;
+  parent_name: string | null;
   doc_count: number;
   chars: string | number;
   doc_names: string[];
@@ -535,6 +559,8 @@ type ContextRow = {
 const toSummary = (r: ContextRow): ContextSummary => ({
   id: r.id,
   name: r.name,
+  parentId: r.parent_id ?? null,
+  parentName: r.parent_name ?? null,
   docCount: Number(r.doc_count),
   chars: Number(r.chars),
   docNames: r.doc_names ?? [],
@@ -545,12 +571,13 @@ const toSummary = (r: ContextRow): ContextSummary => ({
 
 export async function listContexts(userId: string): Promise<ContextSummary[]> {
   const rows = await db.sql<ContextRow>`
-    SELECT c.id, c.name, jsonb_array_length(c.docs) AS doc_count,
+    SELECT c.id, c.name, c.parent_id, p.name AS parent_name, jsonb_array_length(c.docs) AS doc_count,
       (SELECT COALESCE(SUM(length(d->>'content')), 0) FROM jsonb_array_elements(c.docs) d) AS chars,
       (SELECT COALESCE(array_agg(d->>'name'), '{}') FROM jsonb_array_elements(c.docs) d) AS doc_names,
       (SELECT COUNT(*) FROM runs r WHERE r.context_id = c.id) AS runs,
       c.created_at, c.last_used_at
-    FROM contexts c WHERE c.user_id = ${userId}
+    FROM contexts c LEFT JOIN contexts p ON p.id = c.parent_id
+    WHERE c.user_id = ${userId}
     ORDER BY c.last_used_at DESC`;
   return rows.map(toSummary);
 }
@@ -558,12 +585,13 @@ export async function listContexts(userId: string): Promise<ContextSummary[]> {
 /** One of the user's contexts with its docs; null if it isn't theirs. */
 export async function getContext(userId: string, id: string): Promise<SavedContext | null> {
   const [r] = await db.sql<ContextRow & { docs: Doc[] }>`
-    SELECT c.id, c.name, c.docs, jsonb_array_length(c.docs) AS doc_count,
+    SELECT c.id, c.name, c.parent_id, p.name AS parent_name, c.docs, jsonb_array_length(c.docs) AS doc_count,
       (SELECT COALESCE(SUM(length(d->>'content')), 0) FROM jsonb_array_elements(c.docs) d) AS chars,
       (SELECT COALESCE(array_agg(d->>'name'), '{}') FROM jsonb_array_elements(c.docs) d) AS doc_names,
       (SELECT COUNT(*) FROM runs r WHERE r.context_id = c.id) AS runs,
       c.created_at, c.last_used_at
-    FROM contexts c WHERE c.id = ${id} AND c.user_id = ${userId}`;
+    FROM contexts c LEFT JOIN contexts p ON p.id = c.parent_id
+    WHERE c.id = ${id} AND c.user_id = ${userId}`;
   return r ? { ...toSummary(r), docs: r.docs } : null;
 }
 
@@ -574,6 +602,10 @@ export async function renameContext(userId: string, id: string, name: string): P
 }
 
 export async function deleteContext(userId: string, id: string): Promise<boolean> {
+  // Its branches stay, on their own, with names that still say where they came from.
+  await db.sql`
+    UPDATE contexts b SET parent_id = NULL, name = left(p.name || ' › ' || b.name, 80)
+    FROM contexts p WHERE p.id = ${id} AND p.user_id = ${userId} AND b.parent_id = p.id`;
   const rows = await db.sql<{ id: string }>`DELETE FROM contexts WHERE id = ${id} AND user_id = ${userId} RETURNING id`;
   return rows.length > 0;
 }

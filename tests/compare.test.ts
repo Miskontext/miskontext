@@ -93,16 +93,50 @@ describe("My runs: boxes", () => {
   });
 });
 
-describe("naming new contexts", () => {
-  it("names a rerun with answers after its original, and edits as versions", async () => {
-    const { answersName, versionName } = await import("../netlify/lib/contexts.ts");
-    expect(answersName("Northwind", ["Northwind"])).toBe("Northwind + team answers");
-    // A rerun of that rerun is a new version of it, not "+ team answers + team answers".
-    expect(answersName("Northwind + team answers", ["Northwind", "Northwind + team answers"])).toBe("Northwind + team answers (v2)");
-    expect(versionName("Lantern", ["Lantern"])).toBe("Lantern (v2)");
-    expect(versionName("Lantern (v2)", ["Lantern", "Lantern (v2)"])).toBe("Lantern (v3)");
-    expect(versionName("Lantern", ["Lantern", "Lantern (v2)", "Lantern (v5)"])).toBe("Lantern (v6)");
-    // Names with regex characters still work.
-    expect(versionName("C++ (beta) docs", ["C++ (beta) docs"])).toBe("C++ (beta) docs (v2)");
+describe("branches", () => {
+  it("names branches: the answers branch, the next free \"Edit N\", and no duplicates", async () => {
+    const { ANSWERS_BRANCH, nextEditName, uniqueName } = await import("../netlify/lib/contexts.ts");
+    expect(ANSWERS_BRANCH).toBe("with team answers");
+    expect(nextEditName([])).toBe("Edit 1");
+    expect(nextEditName(["Edit 1", "Edit 3"])).toBe("Edit 2");
+    expect(uniqueName("with team answers", [])).toBe("with team answers");
+    expect(uniqueName("with team answers", ["with team answers"])).toBe("with team answers (2)");
+    expect(uniqueName("  clearer   steps ", ["x"])).toBe("clearer steps");
+    expect(uniqueName("   ", [])).toBe("Edit");
+  });
+
+  it("reads a branch as \"original › branch\" outside its original", async () => {
+    const { fullContextName } = await import("../shared/schema.ts");
+    expect(fullContextName({ name: "with team answers", parentName: "Northwind" })).toBe("Northwind › with team answers");
+    expect(fullContextName({ name: "Northwind", parentName: null })).toBe("Northwind");
+  });
+
+  it("lists each original followed by its branches", async () => {
+    const { nestBranches } = await import("../src/MyContextsScreen.tsx");
+    const c = (id: string, parentId: string | null = null) => ({ id, parentId });
+    expect(nestBranches([c("b1", "a"), c("x"), c("a"), c("b2", "a")]).map((x) => x.id)).toEqual(["x", "a", "b1", "b2"]);
+  });
+
+  it("puts branch groups right after their original on My runs", async () => {
+    const { groupByContext } = await import("../src/MyRunsScreen.tsx");
+    const r = (id: string, contextId: string | null, parent: string | null = null) =>
+      ({ id, contextId, contextName: contextId, contextParentId: parent, contextParentName: parent }) as never;
+    const groups = groupByContext([r("1", "br", "nw"), r("2", "lantern"), r("3", "nw"), r("4", null)]);
+    // The branch has the newest run, so its whole family comes first.
+    expect(groups.map((g) => g.key)).toEqual(["nw", "br", "lantern", "none"]);
+    // A branch whose original has no runs listed still shows, on its own.
+    expect(groupByContext([r("1", "br", "gone")]).map((g) => g.key)).toEqual(["br"]);
+  });
+
+  it("knows when docs differ from the saved ones, ignoring order and whitespace", async () => {
+    const { docsChanged } = await import("../src/SetupWizard.tsx");
+    const base = [
+      { name: "a.md", content: "# A\nhello" },
+      { name: "b.md", content: "b" },
+    ];
+    expect(docsChanged([base[1]!, { name: "a.md", content: "# A  \r\nhello\n\n\n" }], base)).toBe(false);
+    expect(docsChanged([base[0]!, { name: "b.md", content: "b!" }], base)).toBe(true);
+    expect(docsChanged([base[0]!], base)).toBe(true);
+    expect(docsChanged(base, null)).toBe(false);
   });
 });

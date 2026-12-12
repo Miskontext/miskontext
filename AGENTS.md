@@ -16,7 +16,7 @@ It's an entry for **Netlify Unwrapped, Track 2 (work tools)**. The plan and sche
 - **AI stays cheap.** Two modes on the wizard's last step. People: three levels, all on Nemotron Super with light thinking via Nebius (`NEBIUS_API_KEY`), so only the persona differs. A weaker model makes a worse trainee (it assumes instead of noticing gaps) and a stronger one makes a pickier senior, so don't split levels across models. A full run is about 2¢. AI agents (`agent:<model>` ids): the strict agent persona on Nano, Super and Ultra, all light thinking, so only the model differs; about 3¢ for all three. "Got through" means zero crashes. Claude Haiku via Netlify AI Gateway is wired up (owner-only custom dummies, capped at `GATEWAY_CREDIT_CAP` credits, falls back to Nano) but AI Gateway isn't available on the free Netlify plan. Don't make an expensive model the default.
 - **Netlify credits are scarce** (free plan, 300/month, resets the 10th; 0 credits pauses every site on the account). A production deploy costs 15. Batch changes into few production deploys.
 - **Accounts are optional.** Judges must reach a full run with zero setup. Signed-in users get run history (runs made in the same browser before signing in are added on sign-in), saved contexts, higher limits and up to 3 custom dummies. The owner (`OWNER_EMAIL`) has no limits and can use owner-only models (Ultra, deep thinking) in custom dummies.
-- **Saved contexts** (`contexts` table) are a signed-in user's doc sets, saved only when a run starts: identical docs (whitespace aside) reuse one; different docs are always a different context, and a saved context's docs never change. A rerun with answers becomes "<name> + team answers", docs opened from a context and edited become "<name> (v2)", anything else gets a name from the docs (max `MAX_CONTEXTS`, 20; past that the run still starts and nothing is saved). Claimed runs become contexts too. Private to their owner: every query filters by `user_id`.
+- **Saved contexts** (`contexts` table) are a signed-in user's doc sets, saved only when a run starts: identical docs (whitespace aside) reuse one; different docs are always a different context, and a saved context's docs never change. Changed docs from a context become a **branch** of it (`parent_id`, one level deep, shown under its original on My runs and My contexts): "Branch" in the context modal asks for a name, then the wizard shows a branch note; edits without "Branch" also branch ("Edit N"), and a rerun with answers becomes its "with team answers" branch. Deleting an original keeps its branches as "<original> › <branch>". Anything else gets a name from the docs (max `MAX_CONTEXTS`, 20; past that the run still starts and nothing is saved). Claimed runs become contexts too. Private to their owner: every query filters by `user_id`.
 - **Spending guard** (`netlify/lib/config.ts` `LIMITS`): a daily public AI budget (`DAILY_BUDGET_USD`, $1), 10 runs a day per visitor and 25 per account, a 40k character doc limit for visitors (120k signed in). Identical reruns reuse the saved report for free. Never remove these before payments exist.
 - Everything in English. No third-party trademarks, characters or logos.
 
@@ -56,7 +56,8 @@ src/                     React UI (Vite)
   CompareScreen.tsx      every run in one box side by side: crashes per run, answer key across runs, recurring gaps
   SetDiff.tsx            "Compare tasks" inside one context: the two tasks, crashes per dummy, docs
   diff.ts                small LCS diff (lines for docs, words for tasks)
-  MyContextsScreen.tsx   saved contexts: a card opens one modal with doc tabs, its runs, rename, test again, delete
+  MyContextsScreen.tsx   saved contexts, branches under their original: a card opens one modal with doc tabs, its runs,
+                         branches, rename, test again, branch, delete
   MyDummiesScreen.tsx    custom dummies
   CustomDummyEditor.tsx  name, description, level, AI agent mode, model, thinking, cost estimate; or your own model
                          (address, model, context window; key only in this browser; Test connection)
@@ -95,7 +96,7 @@ netlify/
   lib/providers/gateway.ts Claude Haiku through AI Gateway (paid Netlify plans only)
   lib/dummies.ts          persona prompts; bump PROMPT_VERSION when prompts or verify.ts rules change
   lib/db.ts               Netlify Database queries
-  lib/contexts.ts         saved contexts: docs fingerprint and default name
+  lib/contexts.ts         saved contexts: docs fingerprint, default name, branch names
   lib/worker.ts           starts the background worker for a run
   lib/mock.ts             local-only fake AI for MISKONTEXT_MOCK=1
   database/migrations/    SQL migrations, applied automatically on deploy

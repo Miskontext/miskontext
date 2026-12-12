@@ -18,12 +18,13 @@ export const CreateRunSchema = z.object({
     .string()
     .regex(/^[a-f0-9]{12}$/)
     .optional(),
-  // The saved context the docs came from (updated instead of saving a copy),
-  // and a name for a new one, e.g. the imported repo. Signed-in runs only.
+  // The saved context the docs came from (edited docs become a branch of it, named
+  // branchName), and a name for a new context, e.g. the imported repo. Signed-in runs only.
   contextId: z
     .string()
     .regex(/^[a-f0-9]{12}$/)
     .optional(),
+  branchName: z.string().trim().max(60).optional(),
   contextName: z.string().trim().max(80).optional(),
   /** Random per-browser token; lets this browser add the run to an account later. */
   browserToken: z.string().regex(/^[A-Za-z0-9_-]{16,64}$/).optional(),
@@ -148,9 +149,11 @@ export interface RunSummary {
   createdAt: string;
   parentRunId: string | null;
   docNames: string[];
-  /** The saved context these docs belong to, for grouping. */
+  /** The saved context these docs belong to, for grouping, and the original it's a branch of. */
   contextId: string | null;
   contextName: string | null;
+  contextParentId: string | null;
+  contextParentName: string | null;
   dummies: { emoji: string; label: string; crashes: number | null; status: DummyStatus }[];
   /** Runs in this list with the same docs (ignoring whitespace) and task share a key. */
   compareKey: string;
@@ -195,6 +198,9 @@ export const MAX_CONTEXTS = 20;
 export interface ContextSummary {
   id: string;
   name: string;
+  /** Set on a branch: the context it was copied from. */
+  parentId: string | null;
+  parentName: string | null;
   docCount: number;
   chars: number;
   docNames: string[];
@@ -202,6 +208,10 @@ export interface ContextSummary {
   createdAt: string;
   lastUsedAt: string;
 }
+/** "Northwind › with team answers": how a branch reads outside its original's list. */
+export const fullContextName = (c: { name: string; parentName?: string | null }) =>
+  c.parentName ? `${c.parentName} › ${c.name}` : c.name;
+
 export interface SavedContext extends ContextSummary {
   docs: Doc[];
 }

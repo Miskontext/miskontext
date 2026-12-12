@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { MAX_CONTEXTS, type ContextSummary, type Doc, type RunSummary } from "../shared/schema.ts";
+import { MAX_CONTEXTS, fullContextName, type ContextSummary, type Doc, type RunSummary } from "../shared/schema.ts";
 import { deleteContext, fetchContext, fetchContexts, fetchMyRuns, renameContext } from "./api.ts";
 import type { SetupDraft } from "./handoff.ts";
 
@@ -34,8 +34,8 @@ export function MyContextsScreen({
       <header>
         <h1 className="page-title">My contexts</h1>
         <p className="muted">
-          The docs from your runs, saved when you start a test. Open one to read the docs, see its runs, or test it with a
-          new task. {contexts ? `${contexts.length} of ${MAX_CONTEXTS}.` : ""}
+          The docs from your runs, saved when you start a test. Open one to read the docs, see its runs, test it with a
+          new task, or branch it to try changes on a copy. {contexts ? `${contexts.length} of ${MAX_CONTEXTS}.` : ""}
         </p>
       </header>
       {error && <p className="error">{error}</p>}
@@ -45,10 +45,14 @@ export function MyContextsScreen({
         <p className="muted">Nothing yet. When you run a test while signed in, its docs are saved here.</p>
       ) : (
         <ul className="context-list">
-          {contexts.map((c) => (
-            <li key={c.id}>
+          {nestBranches(contexts).map((c) => (
+            <li key={c.id} className={c.parentId ? "is-branch" : undefined}>
               <button className="context-card" onClick={() => setOpenId(c.id)}>
-                <span className="context-card-name">{c.name}</span>
+                <span className="context-card-name">
+                  {c.parentId && <span aria-hidden="true">⑂ </span>}
+                  {c.name}
+                  {c.parentId && <span className="muted small context-branch-of"> · branch of {c.parentName}</span>}
+                </span>
                 <span className="context-meta">
                   {c.docCount} {c.docCount === 1 ? "doc" : "docs"} · {k(c.chars)} characters · {c.runs}{" "}
                   {c.runs === 1 ? "run" : "runs"} · last used {day(c.lastUsedAt)}
@@ -63,12 +67,22 @@ export function MyContextsScreen({
         <ContextDialog
           key={open.id}
           context={open}
+          branches={contexts?.filter((c) => c.parentId === open.id) ?? []}
+          onOpenContext={setOpenId}
           runs={runs.filter((r) => r.contextId === open.id)}
           onClose={() => setOpenId(null)}
-          onRenamed={(name) => setContexts((all) => all?.map((c) => (c.id === open.id ? { ...c, name } : c)) ?? null)}
+          onRenamed={(name) =>
+            setContexts(
+              (all) =>
+                all?.map((c) =>
+                  c.id === open.id ? { ...c, name } : c.parentId === open.id ? { ...c, parentName: name } : c,
+                ) ?? null,
+            )
+          }
           onDeleted={() => {
             setOpenId(null);
-            setContexts((all) => all?.filter((c) => c.id !== open.id) ?? null);
+            // Its branches stay, renamed on the server to say where they came from.
+            fetchContexts().then(setContexts, () => setContexts((all) => all?.filter((c) => c.id !== open.id) ?? null));
           }}
           onUseSetup={onUseSetup}
           onOpenRun={onOpenRun}
@@ -78,8 +92,17 @@ export function MyContextsScreen({
   );
 }
 
+/** Originals in their order, each followed by its branches. */
+export function nestBranches<T extends { id: string; parentId: string | null }>(list: T[]): T[] {
+  const ids = new Set(list.map((c) => c.id));
+  const top = list.filter((c) => !c.parentId || !ids.has(c.parentId));
+  return top.flatMap((c) => [c, ...list.filter((b) => b.parentId === c.id)]);
+}
+
 function ContextDialog({
   context: c,
+  branches,
+  onOpenContext,
   runs,
   onClose,
   onRenamed,
@@ -88,6 +111,8 @@ function ContextDialog({
   onOpenRun,
 }: {
   context: ContextSummary;
+  branches: ContextSummary[];
+  onOpenContext: (id: string) => void;
   runs: RunSummary[];
   onClose: () => void;
   onRenamed: (name: string) => void;
@@ -101,6 +126,9 @@ function ContextDialog({
   const [renaming, setRenaming] = useState(false);
   const [name, setName] = useState(c.name);
   const [busy, setBusy] = useState(false);
+  // "Branch" asks for a name first, like naming a copy before working on it.
+  const [branchName, setBranchName] = useState<string | null>(null);
+  const original = c.parentName ?? c.name;
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -127,7 +155,20 @@ function ContextDialog({
   const testAgain = () => {
     if (!docs) return;
     setBusy(true);
-    onUseSetup({ task: "", docs, dummies: [], contextId: c.id, contextName: c.name, note: `Loaded "${c.name}".` });
+    onUseSetup({ task: "", docs, dummies: [], contextId: c.id, contextName: c.name, note: `Loaded "${fullContextName(c)}".` });
+  };
+
+  const startBranch = () => {
+    if (!docs) return;
+    setBusy(true);
+    onUseSetup({
+      task: "",
+      docs,
+      dummies: [],
+      contextId: c.id,
+      contextName: c.name,
+      branch: { of: original, name: branchName?.trim() ?? "" },
+    });
   };
 
   const remove = async () => {
@@ -182,6 +223,14 @@ function ContextDialog({
             ✕
           </button>
         </div>
+        {c.parentId && (
+          <p className="small context-branch-line">
+            <span aria-hidden="true">⑂</span> Branch of{" "}
+            <button className="link small" onClick={() => onOpenContext(c.parentId!)}>
+              {c.parentName}
+            </button>
+          </p>
+        )}
         <p className="context-meta">
           {c.docCount} {c.docCount === 1 ? "doc" : "docs"} · {k(c.chars)} characters · saved {day(c.createdAt)} · last
           used {day(c.lastUsedAt)}
@@ -240,14 +289,80 @@ function ContextDialog({
           )}
         </section>
 
-        <div className="context-dialog-actions">
-          <button className="primary" disabled={!docs || busy} onClick={testAgain}>
-            {busy ? "Opening…" : "Test with a new task"}
-          </button>
-          <button className="ghost danger" onClick={() => void remove()}>
-            Delete
-          </button>
-        </div>
+        {branches.length > 0 && (
+          <section className="context-section" aria-labelledby="context-branches">
+            <h3 id="context-branches">
+              {branches.length} {branches.length === 1 ? "branch" : "branches"}
+            </h3>
+            <ul className="context-runs">
+              {branches.map((b) => (
+                <li key={b.id}>
+                  <button className="context-run" onClick={() => onOpenContext(b.id)}>
+                    <span className="hist-task">
+                      <span aria-hidden="true">⑂ </span>
+                      {b.name}
+                    </span>
+                    <span className="hist-meta">
+                      {b.docCount} {b.docCount === 1 ? "doc" : "docs"} · {b.runs} {b.runs === 1 ? "run" : "runs"}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
+        {branchName === null ? (
+          <>
+            <div className="context-dialog-actions">
+              <button className="primary" disabled={!docs || busy} onClick={testAgain}>
+                {busy ? "Opening…" : "Test with a new task"}
+              </button>
+              <button className="ghost" disabled={!docs || busy} onClick={() => setBranchName("")}>
+                <span aria-hidden="true">⑂</span> Branch
+              </button>
+              <button className="ghost danger" onClick={() => void remove()}>
+                Delete
+              </button>
+            </div>
+            <p className="muted small">
+              Branch makes a copy of these docs to try changes on. {original} stays as it is, and the branch is listed
+              under it.
+            </p>
+          </>
+        ) : (
+          <form
+            className="branch-form"
+            onSubmit={(e) => {
+              e.preventDefault();
+              startBranch();
+            }}
+          >
+            <label className="branch-name">
+              <span className="small">
+                <strong>Name your branch</strong> (what you'll try)
+              </span>
+              <input
+                value={branchName}
+                autoFocus
+                maxLength={60}
+                placeholder="e.g. clearer refund steps"
+                onChange={(e) => setBranchName(e.target.value)}
+              />
+            </label>
+            <p className="muted small">
+              Next you edit the copy and run a test. {original} itself never changes.
+            </p>
+            <div className="context-dialog-actions">
+              <button className="primary" disabled={!docs || busy}>
+                {busy ? "Opening…" : "Branch and edit the docs"}
+              </button>
+              <button type="button" className="ghost" onClick={() => setBranchName(null)}>
+                Cancel
+              </button>
+            </div>
+          </form>
+        )}
       </div>
     </dialog>
   );

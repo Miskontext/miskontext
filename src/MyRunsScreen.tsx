@@ -152,7 +152,6 @@ export function MyRunsScreen({
                               ))}
                             </span>
                             <time dateTime={r.createdAt}>{new Date(r.createdAt).toLocaleString()}</time>
-                            {r.parentRunId && <span className="pill">rerun with answers</span>}
                             <span className="set-run-go" aria-hidden="true">
                               →
                             </span>

@@ -232,7 +232,6 @@ function ContextDialog({
                         </span>
                       ))}
                       <time dateTime={r.createdAt}>{day(r.createdAt)}</time>
-                      {r.parentRunId && <span>rerun with answers</span>}
                     </span>
                   </button>
                 </li>

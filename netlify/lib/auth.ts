@@ -4,7 +4,7 @@ import { db } from "./db.ts";
 import { dummyPasswordHash, hashPassword, verifyPassword } from "./passwords.ts";
 
 // Email + password accounts. Anyone can sign up; the owner account
-// (OWNER_EMAIL, default martelaxe@gmail.com) is created on its first sign-in
+// (OWNER_EMAIL; no owner when it's unset) is created on its first sign-in
 // from OWNER_PASSWORD_HASH, which the owner generates with `npm run owner:password`.
 // After that the password lives in the database and can be changed in the app.
 
@@ -15,7 +15,7 @@ export interface User extends UserView {
   id: string;
 }
 
-export const ownerEmail = () => (process.env.OWNER_EMAIL ?? "martelaxe@gmail.com").trim().toLowerCase();
+export const ownerEmail = () => (process.env.OWNER_EMAIL ?? "").trim().toLowerCase();
 
 const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
 const newId = () => randomBytes(6).toString("hex");

@@ -6,7 +6,7 @@ Instructions for any coding agent working in this repository.
 
 **Miskontext** crash-tests a project's context. You give it docs (README, setup guide, wiki pages) and a real first task. AI "dummies" try the task using only those docs. Each step either finds what it needs (✅, with an exact quote) or crashes (💥, with the question a newcomer would have to ask). The result shows how hard, or impossible, the job is for someone being onboarded, or for an AI agent working from the same docs: is it the docs or the model? Users can also test their own model (any OpenAI-compatible address), called from their browser.
 
-It's an entry for **Netlify Unwrapped, Track 2 (work tools)**. The plan and schedule are in [docs/PLAN.md](docs/PLAN.md).
+It's an entry for **Netlify Unwrapped, Track 2 (work tools)**.
 
 ## Hard constraints (the rules of the hackathon)
 

@@ -12,3 +12,6 @@ docs/video/
 
 # Voice-over recording for the demo video
 *.mp3
+
+# Private planning notes
+docs/PLAN.md

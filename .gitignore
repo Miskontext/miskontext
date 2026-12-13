@@ -9,3 +9,6 @@ dist/
 
 # Demo video, its script and recorder: kept locally, not in git
 docs/video/
+
+# Voice-over recording for the demo video
+*.mp3
